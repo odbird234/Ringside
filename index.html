@@ -172,6 +172,7 @@ small,.mu{color:var(--mu);font-size:13px}
   <h3>Timing</h3>
   <label>Sync <select id="sync"><option value="int">This app only</option><option value="out">App leads, sends clock</option><option value="ext">Follow K.O. II clock</option></select></label>
   <label>Swing <input type="range" id="swing" min="0" max="50"><span id="swv"></span></label>
+  <label><span>Keep sending clock while stopped, so the K.O. II always shows this tempo (App leads)</span><input type="checkbox" id="idle"></label>
   <label><span>Auto-arm recording when the K.O. II starts (Follow mode)</span><input type="checkbox" id="auto"></label>
   <label><span>Preview sounds on this phone</span><input type="checkbox" id="snd"></label>
   <h3>Backup</h3>
@@ -205,7 +206,7 @@ const newPat=()=>({len:16,d:G.map(()=>Array.from({length:12},()=>Array(MAXS).fil
 const clean=p=>{const q=newPat();if(!p||typeof p!=='object')return q;q.len=[16,32,48,64].includes(+p.len)?+p.len:16;
   for(let g=0;g<4;g++)for(let l=0;l<12;l++)for(let s=0;s<MAXS;s++)q.d[g][l][s]=ci(p.d?.[g]?.[l]?.[s]||0,0,127,0);
   q.k=[0,1].map(k=>(Array.isArray(p.k?.[k])?p.k[k]:[]).filter(n=>n&&typeof n==='object').map(n=>({s:ci(n.s,0,63,0),p:ci(n.p,0,127,60),l:ci(n.l,1,64,1),v:ci(n.v,1,127,100)})));return q};
-let S={bpm:120,swing:0,drumCh:1,keysCh:[2,3],sync:'int',sound:true,vel:100,nlen:2,slot:0,chain:[],chainOn:false,tr:0,view:'grid',page:0,zoom:16,follow:true,kScroll:[null,null],kOct:3,outName:'',inName:'',recMode:'hit',overdub:true,metro:false,autoArm:false};
+let S={bpm:120,swing:0,drumCh:1,keysCh:[2,3],sync:'int',sound:true,vel:100,nlen:2,slot:0,chain:[],chainOn:false,tr:0,view:'grid',page:0,zoom:16,follow:true,kScroll:[null,null],kOct:3,outName:'',inName:'',recMode:'hit',overdub:true,metro:false,autoArm:false,idleClock:false};
 let bank=Array.from({length:8},newPat),fresh=true;
 try{const j=JSON.parse(localStorage.getItem(KEY));if(j&&Array.isArray(j.bank)){Object.assign(S,j.S||{});bank=j.bank.slice(0,8).map(clean);while(bank.length<8)bank.push(newPat());fresh=false}}catch(e){}
 if(fresh){const p=bank[0];[0,6,10].forEach(s=>p.d[0][3][s]=110);[4,12].forEach(s=>p.d[0][4][s]=110);for(let s=0;s<16;s+=2)p.d[0][5][s]=s%4?60:100;
@@ -253,7 +254,7 @@ function ports(){
   const pick=(l,name)=>l.find(p=>p.name===name)||l.find(p=>looksKO(p.name))||l[0]||null;
   out=pick(outs,S.outName);const ni=pick(ins,S.inName);
   if(inp&&inp!==ni)inp.onmidimessage=null;inp=ni;if(inp)inp.onmidimessage=onMsg;
-  fill('#outSel',outs,out);fill('#inSel',ins,inp);renderConn();
+  fill('#outSel',outs,out);fill('#inSel',ins,inp);renderConn();refreshTimer();
   msg(out?'Connected to '+out.name+'.':'No MIDI device found. Plug in the K.O. II with a data USB-C cable, then tap Connect.');
 }
 function fill(sel,list,cur){const el=$(sel);el.textContent='';if(!list.length){const o=document.createElement('option');o.textContent='None found';el.append(o);return}
@@ -267,11 +268,19 @@ const sd=()=>60000/S.bpm/4;
 let worker=null,iv=0;
 try{worker=new Worker(URL.createObjectURL(new Blob(['let i;onmessage=e=>{clearInterval(i);if(e.data)i=setInterval(()=>postMessage(0),20)}'],{type:'text/javascript'})));worker.onmessage=()=>tick()}catch(e){worker=null}
 const runTimer=on=>{if(worker)worker.postMessage(on);else{clearInterval(iv);if(on)iv=setInterval(tick,20)}};
+/* Optional: keep MIDI clock running while stopped (App leads) so the K.O. II always shows Ringside's tempo */
+let lastClk=0,idleOn=false;
+const idleWanted=()=>S.idleClock&&S.sync==='out'&&!!out&&!document.hidden;
+const refreshTimer=()=>{runTimer(playing||idleWanted());if(!playing&&!idleWanted())idleOn=false};
+function idleTick(){if(!idleWanted()){idleOn=false;return}const now=performance.now(),d=sd()/6;
+  if(!idleOn||lastClk<now-200){lastClk=now;idleOn=true}
+  while(lastClk+d<now+40){lastClk+=d;send([0xF8],lastClk)}}
+const clk=t=>{if(t>lastClk+1){send([0xF8],t);lastClk=t}};
 async function lockWake(on){try{if(on&&navigator.wakeLock&&!wake)wake=await navigator.wakeLock.request('screen');else if(!on&&wake){wake.release();wake=null}}catch(e){}}
 function play(countBars=0){
   if(playing){stop(true);return}
   if(S.sync==='ext'){msg('Following the K.O. II: press play on the device.');return}
-  audio();begin();nextT=performance.now()+80;countLeft=countBars*16;if(!countLeft&&S.sync==='out')send([0xFA],nextT);runTimer(true);tick();
+  audio();begin();nextT=performance.now()+80;if(idleOn&&S.sync==='out'){const g=lastClk+sd()/6;if(g>performance.now()+5)nextT=g}countLeft=countBars*16;if(!countLeft&&S.sync==='out')send([0xFA],nextT);runTimer(true);tick();
 }
 /* first hit while armed and stopped: start right now so the hit lands on step 1 */
 function hitStart(){audio();begin();const now=performance.now();nextT=now;countLeft=0;curStep=0;curT=now;recLive=true;
@@ -281,16 +290,16 @@ function applyRecStart(){countLeft=0;recLive=S.recMode==='now';if(S.recMode==='c
 function renderRec(){const b=$('#rec');b.classList.toggle('on',rec&&recLive);b.classList.toggle('wait',rec&&!recLive)}
 function begin(){playing=true;step=0;queue=[];ticks=0;if(pending!=null){S.slot=pending;pending=null}else if(S.chainOn&&S.chain.length){chainPos=0;S.slot=S.chain[0]}renderAll();lockWake(true)}
 function stop(sendStop){
-  playing=false;runTimer(false);if(sendStop&&S.sync==='out')send([0xFC]);
+  playing=false;if(sendStop&&S.sync==='out')send([0xFC]);
   const now=performance.now();for(const ch of new Set([S.drumCh,...S.keysCh])){send([0xB0|(ch-1),123,0]);send([0xB0|(ch-1),123,0],now+150)}
-  flushRec();rec=false;recLive=false;countLeft=0;queue=[];curStep=-1;pending=null;showPH(-1);renderAll();save();lockWake(false);
+  flushRec();rec=false;recLive=false;countLeft=0;queue=[];curStep=-1;pending=null;showPH(-1);renderAll();save();lockWake(false);refreshTimer();
 }
-function tick(){if(!playing||S.sync==='ext')return;const now=performance.now();
+function tick(){if(!playing){idleTick();return}if(S.sync==='ext')return;const now=performance.now();
   if(nextT<now-500)nextT=now+20;
   while(nextT<now+100){const d=sd();
     if(countLeft>0){if(countLeft%4===0){click(nextT,countLeft%16===0);queue.push({c:countLeft/4,t:nextT})}countLeft--;nextT+=d;
       if(!countLeft){if(rec){recLive=true;queue.push({live:1,t:nextT})}if(S.sync==='out')send([0xFA],nextT)}continue}
-    const t=nextT+(step%2?S.swing/100*d:0);fire(step,t);if(S.sync==='out')for(let i=0;i<6;i++)send([0xF8],nextT+i*d/6);nextT+=d;adv()}}
+    const t=nextT+(step%2?S.swing/100*d:0);fire(step,t);if(S.sync==='out')for(let i=0;i<6;i++)clk(nextT+i*d/6);nextT+=d;adv()}}
 /* Replace mode: clear the open tab's step as the playhead reaches it, unless a hit was just written there */
 function eraseStep(s){const p=pat(),lw=lastWrite.get(S.slot+':'+S.tr+':'+s);if(lw&&performance.now()-lw<sd()*3)return;
   let ch=false;
@@ -451,7 +460,7 @@ $('#nlen').onchange=e=>{S.nlen=+e.target.value;save()};
 
 /* setup sheet */
 const sheet=$('#sheet');
-function openSheet(){$('#chD').value=S.drumCh;$('#chK1').value=S.keysCh[0];$('#chK2').value=S.keysCh[1];$('#sync').value=S.sync;$('#swing').value=S.swing;$('#swv').textContent=S.swing+'%';$('#snd').checked=S.sound;$('#auto').checked=S.autoArm;sheet.hidden=false}
+function openSheet(){$('#chD').value=S.drumCh;$('#chK1').value=S.keysCh[0];$('#chK2').value=S.keysCh[1];$('#sync').value=S.sync;$('#swing').value=S.swing;$('#swv').textContent=S.swing+'%';$('#snd').checked=S.sound;$('#auto').checked=S.autoArm;$('#idle').checked=S.idleClock;sheet.hidden=false}
 $('#auto').onchange=e=>{S.autoArm=e.target.checked;save()};
 $('#gear').onclick=openSheet;$('#shx').onclick=()=>{sheet.hidden=true};sheet.addEventListener('click',e=>{if(e.target===sheet)sheet.hidden=true});
 $('#conn').onclick=()=>{if(acc&&out)openSheet();else connect()};
@@ -461,7 +470,8 @@ $('#inSel').onchange=e=>{S.inName=e.target.value;ports();save()};
 $('#chD').onchange=e=>{S.drumCh=ci(e.target.value,1,16,1);e.target.value=S.drumCh;renderEditor();save()};
 $('#chK1').onchange=e=>{S.keysCh[0]=ci(e.target.value,1,16,2);e.target.value=S.keysCh[0];renderEditor();save()};
 $('#chK2').onchange=e=>{S.keysCh[1]=ci(e.target.value,1,16,3);e.target.value=S.keysCh[1];renderEditor();save()};
-$('#sync').onchange=e=>{if(playing)stop(true);S.sync=e.target.value;tickTimes=[];save()};
+$('#sync').onchange=e=>{if(playing)stop(true);S.sync=e.target.value;tickTimes=[];save();refreshTimer()};
+$('#idle').onchange=e=>{S.idleClock=e.target.checked;save();refreshTimer()};
 $('#swing').oninput=e=>{S.swing=+e.target.value;$('#swv').textContent=S.swing+'%';save()};
 $('#snd').onchange=e=>{S.sound=e.target.checked;if(S.sound)audio();save()};
 const dump=()=>JSON.stringify({app:'ringside',v:1,S:{bpm:S.bpm,swing:S.swing,drumCh:S.drumCh,keysCh:S.keysCh,chain:S.chain,chainOn:S.chainOn},bank});
@@ -484,7 +494,7 @@ function frame(){const now=performance.now();
     const z=zoomNow(),pg=Math.floor(q.s/z);if(S.follow&&pg!==S.page){S.page=pg;renderEditor()}
     if(q.s%z===0||!(q.s%4))renderPages();showPH(q.s)}
   requestAnimationFrame(frame)}
-document.addEventListener('visibilitychange',()=>{if(!document.hidden&&playing)lockWake(true)});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&playing)lockWake(true);if(!playing)refreshTimer()});
 renderAll();requestAnimationFrame(frame);
 msg(fresh?'Demo beat loaded in pattern 1. Plug in your K.O. II and tap Connect.':'');
 try{navigator.permissions&&navigator.permissions.query({name:'midi'}).then(r=>{if(r.state==='granted')connect()}).catch(()=>{})}catch(e){}
