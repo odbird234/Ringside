@@ -466,7 +466,7 @@ function renderEditor(){
   renderPatBar();renderPages();
   const hidden=p?p.ev.filter(e=>e[0]>=L*TPS).length:0,ch=P.groups[g].ch[curPad()];
   $('#hint').textContent=(roll()?(ch?`Pad ${LN[curPad()]} plays melodies on channel ${ch}. Tap to add a note, tap a note to remove it. C4 (marked) is the pad's own pitch.`:`Give pad ${LN[curPad()]} a MIDI channel (menu above) so its notes play pitched on the K.O. II. Without one, every note plays at the pad's own pitch.`)
-    :`Group ${G[g]} sends notes ${36+g*12}–${47+g*12} on channel ${S.drumCh}. Tap a pad name to hear it.`)+(hidden?` ${hidden} note${hidden>1?'s':''} sit past the end of this pattern; they're kept, like on the K.O. II, and come back if you lengthen it.`:'');
+    :`Group ${G[g]} sends notes ${36+g*12}–${47+g*12} on channel ${S.drumCh}. Tap a pad name to hear it.`)+(hidden?` ${hidden} ${hidden>1?'notes sit':'note sits'} past the end of this pattern. ${hidden>1?"They're":"It's"} kept, like on the K.O. II, and ${hidden>1?'come':'comes'} back if you lengthen it.`:'');
 }
 function curStepFor(g){if(curAbs<0||edSc!==P.sc)return -1;const L=viewLen(g);return curAbs%L}
 function updCell(l,s){const c=ed.querySelector(`.c[data-l="${l}"][data-s="${s}"]`);if(!c)return;const o=stepIndex(getPat(S.tr),s,1).get(l*1000+s);c.className=cellCls(o,s)+(s===phShown?' ph':'')}

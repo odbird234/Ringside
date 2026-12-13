@@ -30,3 +30,12 @@ Chrome on Android or a computer (Chrome/Edge; desktop Firefox also works), a USB
 | `manifest.webmanifest`, `icon-*.png` | Install-as-app details and icons |
 
 Patterns are saved in each browser on the device, not in this repository.
+
+## For developers
+
+Read [`CLAUDE.md`](CLAUDE.md) first: working rules, architecture, data model and how to run the tests. Plans and decisions are in [`docs/ROADMAP.md`](docs/ROADMAP.md), and backup format notes are in [`docs/ko2-format.md`](docs/ko2-format.md).
+
+```bash
+python3 tests/test_ringside.py
+```
+

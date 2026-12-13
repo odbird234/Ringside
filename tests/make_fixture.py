@@ -1,0 +1,81 @@
+"""Build a small, synthetic K.O. II backup (.pak) for the import tests.
+
+It follows the byte layouts in docs/ko2-format.md and contains no real user
+data: one project with a 2-bar pattern (on-grid, off-grid, pitched and a fader
+automation record), a pattern with notes past its end, named pads, scenes in
+slots 1 and 3, a song list and a tempo.
+
+    python3 tests/make_fixture.py            # writes tests/fixture.pak
+"""
+import io, json, struct, sys, zipfile
+from pathlib import Path
+
+
+def tar_member(name, data):
+    h = bytearray(512)
+    h[0:len(name)] = name.encode()
+    h[100:108] = b"0000644\0"
+    h[124:124 + len(oct(len(data))[2:])] = oct(len(data))[2:].encode()
+    h[156] = ord("0")
+    h[148:156] = b"        "
+    chk = sum(h)
+    h[148:148 + len(oct(chk)[2:]) + 1] = oct(chk)[2:].encode() + b"\0"
+    pad = (-len(data)) % 512
+    return bytes(h) + data + b"\0" * pad
+
+
+def event(tick, archive_pad, note=60, vel=100, dur=24, flag=0):
+    # archive_pad is the backup's pNN number (1..12); byte 2 stores (pNN-1)*8
+    return struct.pack("<HBBBHB", tick, (archive_pad - 1) * 8, note, vel, dur, flag)
+
+
+def pattern(bars, records):
+    return bytes([0, bars, len(records) & 255, len(records) >> 8]) + b"".join(records)
+
+
+def build():
+    members = []
+    # group A pattern 1: 2 bars
+    a01 = [
+        event(0, 10),                 # pad "."   -> lane 0, step 0
+        event(30, 7),                 # pad 1     -> lane 3, off-grid (step 1 + 6 ticks)
+        event(384, 11, vel=127),      # pad 0     -> lane 1, bar 2, accent
+        event(96, 1, note=67, dur=48),  # pad 7   -> lane 9, pitched +7 semitones
+        struct.pack("<HBBBHB", 0, 1, 5, 0, 16384, 0),  # fader automation record (type 1, param 5)
+    ]
+    members.append(tar_member("patterns/a01", pattern(2, a01)))
+    # group B pattern 2: 1 bar, but holds a note at bar 3 (shortened pattern)
+    members.append(tar_member("patterns/b02", pattern(1, [event(0, 8), event(800, 8)])))
+    # pad names: group A p10 ('.') = slot 1, p07 (pad 1) = slot 2
+    pad = lambda slot: bytes([0]) + struct.pack("<H", slot) + bytes(23)
+    members.append(tar_member("pads/a/p10", pad(1)))
+    members.append(tar_member("pads/a/p07", pad(2)))
+    # scenes: 7-byte header, 99 x 6-byte chunks, 111-byte trailer
+    sc = bytearray([0, 0, 0, 0, 0, 4, 4])
+    for k in range(99):
+        sc += bytes([1, 0, 0, 0, 4, 4]) if k == 0 else bytes([1, 2, 0, 0, 6, 4]) if k == 2 else bytes([0, 0, 0, 0, 4, 4])
+    tr = bytearray(111)
+    tr[3] = 7          # deliberately misleading: this byte is NOT a scene count
+    tr[11] = 3          # song length
+    tr[12:15] = bytes([1, 3, 1])
+    members.append(tar_member("scenes", bytes(sc + tr)))
+    # settings: tempo float at bytes 4..7
+    settings = bytearray(222)
+    settings[4:8] = struct.pack("<f", 140.0)
+    members.append(tar_member("settings", bytes(settings)))
+    tar = b"".join(members) + b"\0" * 1024
+
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+        z.writestr("/meta.json", json.dumps({"device_name": "EP-133", "device_version": "2.0.5", "generated_at": "2026-01-02T00:00:00Z"}))
+        z.writestr("/projects/P01.tar", tar)
+        z.writestr("/projects/P02.tar", b"\0" * 1024)   # empty project
+        z.writestr("/sounds/001 test kick.wav", b"")
+        z.writestr("/sounds/002 test snare.wav", b"")
+    return buf.getvalue()
+
+
+if __name__ == "__main__":
+    out = Path(sys.argv[1]) if len(sys.argv) > 1 else Path(__file__).with_name("fixture.pak")
+    out.write_bytes(build())
+    print("wrote", out)
