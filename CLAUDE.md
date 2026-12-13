@@ -123,10 +123,19 @@ song     [scene index, ...]   (0-based; shown 1-based)
 ## Testing
 
 ```bash
-pip install playwright && python3 -m playwright install chromium   # once
-python3 tests/test_ringside.py            # all tests (about 30 s)
+python3 tests/test_ringside.py            # all tests (about 90 s)
 python3 tests/test_ringside.py import     # tests whose name contains "import"
 ```
+
+Setup depends on where the tests run:
+
+- **Claude Code cloud sessions:** use the **Ringside** environment. Its setup
+  script installs the Python `playwright` package at the version that matches
+  the pre-installed Chromium, so nothing else is needed. Don't run
+  `playwright install`: it downloads a different browser that the package
+  then expects. If a session lacks the package, install the matching version:
+  `pip install "playwright==$(node -p "require('playwright/package.json').version")"`.
+- **Your own computer:** `pip install playwright && python3 -m playwright install chromium` (once).
 
 The fake K.O. II records everything sent (`window.__sent`, with timestamps)
 and injects MIDI with `window.__in([...])`. Timing tests check exact
