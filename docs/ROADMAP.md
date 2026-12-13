@@ -52,6 +52,12 @@ Backups of earlier builds: branches `backup-v1`, `backup-v2.1`.
 - Candidates: time-signature editing per scene, deleting and reordering scenes,
   MIDI file export, wider desktop layout, syncing saves between devices, a
   sample browser from backup names, an undo history list.
+- Phone preview with real samples: point Ringside at a folder holding the backup's
+  sounds/ (File System Access folder picker on Chrome Android; webkitdirectory upload
+  as fallback). Read only samples used by the open project's pads (slot NNN → file).
+  Optional per-project offline cache in IndexedDB. Raw one-shots first; pad settings
+  (pitch, trim, envelope, play mode) later. Samples never leave the phone or enter the repo.
+  Plan: chat · Opus 5.5 · medium
 
 ### 4. Live read over USB (read-only)
 - **Build:** Claude Code · Opus 5.5 · xhigh (or Fable 5.2)
