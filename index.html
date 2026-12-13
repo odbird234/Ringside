@@ -37,6 +37,9 @@ small,.mu{color:var(--mu);font-size:13px}
 .tp{display:flex;gap:8px;align-items:center;margin-top:10px;flex-wrap:wrap}
 .big{width:56px;height:52px;font-size:20px;border-radius:14px}
 #rec.on{background:#e3262b}
+#rec.wait{animation:rw .6s steps(2) infinite}
+@keyframes rw{50%{background:#e3262b;color:#fff}}
+.rr{margin-top:8px}.rr select{flex:1;min-width:9em}
 .bpm{display:flex;align-items:center;gap:2px;background:#262626;border-radius:12px;padding:4px}
 .bpm button{min-height:44px;width:40px;padding:0;font-size:20px}
 .bpm input{width:3.2em;text-align:center;background:transparent;border:0;font-size:22px;font-weight:800;color:var(--dki)}
@@ -56,6 +59,11 @@ small,.mu{color:var(--mu);font-size:13px}
     <button id="tap">Tap</button>
     <select id="len" aria-label="Pattern length"><option value="16">16 steps</option><option value="32">32 steps</option><option value="48">48 steps</option><option value="64">64 steps</option></select>
     <button id="gear">Setup</button>
+  </div>
+  <div class="wrap tp rr">
+    <select id="rmode" aria-label="Record start"><option value="hit">Rec starts on first hit</option><option value="count1">Rec after 1-bar count-in</option><option value="count2">Rec after 2-bar count-in</option><option value="now">Rec starts immediately</option></select>
+    <button id="odub">Overdub</button>
+    <button id="metro">Click</button>
   </div>
   <div class="wrap"><div id="msg"></div></div>
 </header>
@@ -162,6 +170,7 @@ small,.mu{color:var(--mu);font-size:13px}
   <h3>Timing</h3>
   <label>Sync <select id="sync"><option value="int">This app only</option><option value="out">App leads, sends clock</option><option value="ext">Follow K.O. II clock</option></select></label>
   <label>Swing <input type="range" id="swing" min="0" max="50"><span id="swv"></span></label>
+  <label><span>Auto-arm recording when the K.O. II starts (Follow mode)</span><input type="checkbox" id="auto"></label>
   <label><span>Preview sounds on this phone</span><input type="checkbox" id="snd"></label>
   <h3>Backup</h3>
   <div class="row"><button id="cpy">Copy all</button><button id="dl">Download</button><label style="margin:0"><input type="file" id="file" accept=".json,application/json" hidden><span class="mu" style="text-decoration:underline">Open file…</span></label></div>
@@ -173,6 +182,8 @@ small,.mu{color:var(--mu);font-size:13px}
     <li>The drum grid sends notes 36–83 on its channel: group A is 36–47, B 48–59, C 60–71, D 72–83. Set the K.O. II to the same channel (111 = channel 1 … 126 = 16).</li>
     <li>Keys tracks play one sound chromatically. Select that sound, press SHIFT + SOUND, step to the MIDI page and set its channel to match (Keys 1 = channel 2 by default). Set its play mode to key.</li>
     <li>Recording keeps hit strength only if pad velocity is on (301).</li>
+    <li>Recording goes into the tab that's open. With a Keys tab open, notes you play on the K.O. II (keys mode) land in that piano roll with their pitch. With a drum tab open, pad hits go to their group A–D.</li>
+    <li>Overdub adds to what's there. Replace clears the open tab's steps as the playhead passes, once recording has started.</li>
   </ul>
 </div></div>
 
@@ -191,12 +202,12 @@ const newPat=()=>({len:16,d:G.map(()=>Array.from({length:12},()=>Array(MAXS).fil
 const clean=p=>{const q=newPat();if(!p||typeof p!=='object')return q;q.len=[16,32,48,64].includes(+p.len)?+p.len:16;
   for(let g=0;g<4;g++)for(let l=0;l<12;l++)for(let s=0;s<MAXS;s++)q.d[g][l][s]=ci(p.d?.[g]?.[l]?.[s]||0,0,127,0);
   q.k=[0,1].map(k=>(Array.isArray(p.k?.[k])?p.k[k]:[]).filter(n=>n&&typeof n==='object').map(n=>({s:ci(n.s,0,63,0),p:ci(n.p,0,127,60),l:ci(n.l,1,64,1),v:ci(n.v,1,127,100)})));return q};
-let S={bpm:120,swing:0,drumCh:1,keysCh:[2,3],sync:'int',sound:true,vel:100,nlen:2,slot:0,chain:[],chainOn:false,tr:0,view:'grid',page:0,zoom:16,follow:true,kScroll:[null,null],kOct:3,outName:'',inName:''};
+let S={bpm:120,swing:0,drumCh:1,keysCh:[2,3],sync:'int',sound:true,vel:100,nlen:2,slot:0,chain:[],chainOn:false,tr:0,view:'grid',page:0,zoom:16,follow:true,kScroll:[null,null],kOct:3,outName:'',inName:'',recMode:'hit',overdub:true,metro:false,autoArm:false};
 let bank=Array.from({length:8},newPat),fresh=true;
 try{const j=JSON.parse(localStorage.getItem(KEY));if(j&&Array.isArray(j.bank)){Object.assign(S,j.S||{});bank=j.bank.slice(0,8).map(clean);while(bank.length<8)bank.push(newPat());fresh=false}}catch(e){}
 if(fresh){const p=bank[0];[0,6,10].forEach(s=>p.d[0][3][s]=110);[4,12].forEach(s=>p.d[0][4][s]=110);for(let s=0;s<16;s+=2)p.d[0][5][s]=s%4?60:100;
   p.k[0]=[{s:0,p:48,l:2,v:100},{s:3,p:48,l:1,v:90},{s:6,p:51,l:2,v:100},{s:10,p:55,l:2,v:100},{s:14,p:53,l:2,v:100}]}
-let saveT=0;const save=()=>{clearTimeout(saveT);saveT=setTimeout(()=>{try{localStorage.setItem(KEY,JSON.stringify({S,bank}))}catch(e){}},300)};
+let saveT=0;const save=()=>{if(saveT)return;saveT=setTimeout(()=>{saveT=0;try{localStorage.setItem(KEY,JSON.stringify({S,bank}))}catch(e){}},300)};
 const pat=()=>bank[S.slot];
 const isK=()=>S.tr>=4;
 const msg=t=>{$('#msg').textContent=t};
@@ -219,6 +230,9 @@ function prev(ch,n,v,t,dur){const a=ac;if(!a||a.state!=='running')return;const T
       if(k===1){const o=a.createOscillator(),g2=a.createGain();o.frequency.value=190;env(g2,amp*.6,T,.08);o.connect(g2);g2.connect(a.destination);o.start(T);o.stop(T+.1)}}
   }else{const o=a.createOscillator(),d=Math.max(.05,Math.min(dur/1000,2));o.type='triangle';o.frequency.value=440*2**((n-69)/12);
     g.gain.setValueAtTime(0,T);g.gain.linearRampToValueAtTime(amp*.7,T+.005);g.gain.setValueAtTime(amp*.7,T+Math.max(.01,d-.03));g.gain.linearRampToValueAtTime(0,T+d);o.connect(g);o.start(T);o.stop(T+d+.02)}}
+
+function click(t,acc){const a=ac;if(!a||a.state!=='running')return;const T=a.currentTime+Math.max(0,(t-performance.now())/1000),o=a.createOscillator(),g=a.createGain();
+  o.type='square';o.frequency.value=acc?1760:1180;g.gain.setValueAtTime(acc?.22:.13,T);g.gain.exponentialRampToValueAtTime(.001,T+.045);o.connect(g);g.connect(a.destination);o.start(T);o.stop(T+.05)}
 
 /* midi */
 let acc=null,out=null,inp=null;
@@ -244,27 +258,45 @@ function fill(sel,list,cur){const el=$(sel);el.textContent='';if(!list.length){c
 function renderConn(){const b=$('#conn');b.classList.toggle('on',!!out);b.textContent=out?'● '+(looksKO(out.name)?'K.O. II':out.name.slice(0,14)):acc?'No device':'Connect'}
 
 /* transport */
-let playing=false,step=0,nextT=0,queue=[],curStep=-1,curT=0,pending=null,chainPos=0,ticks=0,tickTimes=[],wake=null,rec=false,recPend=[{},{}];
+let playing=false,step=0,nextT=0,queue=[],curStep=-1,curT=0,pending=null,chainPos=0,ticks=0,tickTimes=[],wake=null,rec=false,recLive=false,countLeft=0,recPend=[{},{}];
+const lastWrite=new Map();
 const sd=()=>60000/S.bpm/4;
 let worker=null,iv=0;
 try{worker=new Worker(URL.createObjectURL(new Blob(['let i;onmessage=e=>{clearInterval(i);if(e.data)i=setInterval(()=>postMessage(0),20)}'],{type:'text/javascript'})));worker.onmessage=()=>tick()}catch(e){worker=null}
 const runTimer=on=>{if(worker)worker.postMessage(on);else{clearInterval(iv);if(on)iv=setInterval(tick,20)}};
 async function lockWake(on){try{if(on&&navigator.wakeLock&&!wake)wake=await navigator.wakeLock.request('screen');else if(!on&&wake){wake.release();wake=null}}catch(e){}}
-function play(){
+function play(countBars=0){
   if(playing){stop(true);return}
   if(S.sync==='ext'){msg('Following the K.O. II: press play on the device.');return}
-  audio();begin();nextT=performance.now()+80;if(S.sync==='out')send([0xFA],nextT);runTimer(true);tick();
+  audio();begin();nextT=performance.now()+80;countLeft=countBars*16;if(!countLeft&&S.sync==='out')send([0xFA],nextT);runTimer(true);tick();
 }
+/* first hit while armed and stopped: start right now so the hit lands on step 1 */
+function hitStart(){audio();begin();const now=performance.now();nextT=now;countLeft=0;curStep=0;curT=now;recLive=true;
+  if(S.sync==='out')send([0xFA],now);runTimer(true);tick();renderRec();msg('Recording.')}
+function applyRecStart(){countLeft=0;recLive=S.recMode==='now';if(S.recMode==='count1'||S.recMode==='count2')countLeft=(S.recMode==='count2'?2:1)*16;
+  msg(recLive?'Recording.':countLeft?'Count-in, then recording.':'Armed: recording starts on your first hit.')}
+function renderRec(){const b=$('#rec');b.classList.toggle('on',rec&&recLive);b.classList.toggle('wait',rec&&!recLive)}
 function begin(){playing=true;step=0;queue=[];ticks=0;if(pending!=null){S.slot=pending;pending=null}else if(S.chainOn&&S.chain.length){chainPos=0;S.slot=S.chain[0]}renderAll();lockWake(true)}
 function stop(sendStop){
   playing=false;runTimer(false);if(sendStop&&S.sync==='out')send([0xFC]);
   const now=performance.now();for(const ch of new Set([S.drumCh,...S.keysCh])){send([0xB0|(ch-1),123,0]);send([0xB0|(ch-1),123,0],now+150)}
-  flushRec();queue=[];curStep=-1;pending=null;showPH(-1);renderAll();lockWake(false);
+  flushRec();rec=false;recLive=false;countLeft=0;queue=[];curStep=-1;pending=null;showPH(-1);renderAll();save();lockWake(false);
 }
 function tick(){if(!playing||S.sync==='ext')return;const now=performance.now();
   if(nextT<now-500)nextT=now+20;
-  while(nextT<now+100){const d=sd(),t=nextT+(step%2?S.swing/100*d:0);fire(step,t);if(S.sync==='out')for(let i=0;i<6;i++)send([0xF8],nextT+i*d/6);nextT+=d;adv()}}
-function fire(s,t){const p=pat(),d=sd();queue.push({s,t,slot:S.slot});
+  while(nextT<now+100){const d=sd();
+    if(countLeft>0){if(countLeft%4===0){click(nextT,countLeft%16===0);queue.push({c:countLeft/4,t:nextT})}countLeft--;nextT+=d;
+      if(!countLeft){if(rec){recLive=true;queue.push({live:1,t:nextT})}if(S.sync==='out')send([0xFA],nextT)}continue}
+    const t=nextT+(step%2?S.swing/100*d:0);fire(step,t);if(S.sync==='out')for(let i=0;i<6;i++)send([0xF8],nextT+i*d/6);nextT+=d;adv()}}
+/* Replace mode: clear the open tab's step as the playhead reaches it, unless a hit was just written there */
+function eraseStep(s){const p=pat(),lw=lastWrite.get(S.slot+':'+S.tr+':'+s);if(lw&&performance.now()-lw<sd()*3)return;
+  let ch=false;
+  if(!isK()){for(let l=0;l<12;l++)if(p.d[S.tr][l][s]){p.d[S.tr][l][s]=0;updCell(l,s);ch=true}}
+  else{const ns=p.k[S.tr-4],n0=ns.length;for(let i=ns.length-1;i>=0;i--)if(ns[i].s===s)ns.splice(i,1);if(ns.length!==n0){renderEditor();ch=true}}
+  if(ch){save();renderMarks()}}
+function fire(s,t,noClick){const p=pat(),d=sd();queue.push({s,t,slot:S.slot});
+  if(rec&&recLive&&!S.overdub)eraseStep(s);
+  if(S.metro&&!noClick&&s%4===0)click(t,s%16===0);
   for(let g=0;g<4;g++)for(let l=0;l<12;l++){const v=p.d[g][l][s];if(v)note(S.drumCh,36+g*12+l,v,t,d*.9)}
   p.k.forEach((ns,k)=>{for(const n of ns)if(n.s===s)note(S.keysCh[k],n.p,n.v,t,Math.min(n.l,p.len-s)*d*.97)})}
 function adv(){step++;if(step>=pat().len){step=0;if(pending!=null){S.slot=pending;pending=null}else if(S.chainOn&&S.chain.length){chainPos=(chainPos+1)%S.chain.length;S.slot=S.chain[chainPos]}}}
@@ -273,9 +305,11 @@ function adv(){step++;if(step>=pat().len){step=0;if(pending!=null){S.slot=pendin
 function onMsg(e){const d=e.data,st=d[0];
   if(st>=0xF8){if(S.sync!=='ext')return;const now=performance.now();
     if(st===0xF8){tickTimes.push(now);if(tickTimes.length>49)tickTimes.shift();
-      if(playing){if(ticks%6===0){fire(step,now);adv()}ticks++}
+      if(playing){if(ticks%6===0){const inCount=countLeft>0;
+          if(inCount){if(countLeft%4===0){click(now,countLeft%16===0);queue.push({c:countLeft/4,t:now})}countLeft--;if(!countLeft&&rec){recLive=true;queue.push({live:1,t:now})}}
+          fire(step,now,inCount);adv()}ticks++}
       if(tickTimes.length===49&&ticks%24===0){const b=Math.round(60000/((now-tickTimes[0])/48*24));if(b>=30&&b<=300&&b!==S.bpm){S.bpm=b;renderBpm()}}}
-    else if(st===0xFA){audio();begin()}
+    else if(st===0xFA){audio();begin();if(S.autoArm&&!rec){rec=true;pushUndo()}if(rec)applyRecStart();renderRec()}
     else if(st===0xFB){playing=true;renderAll()}
     else if(st===0xFC)stop(false);
     return}
@@ -283,13 +317,25 @@ function onMsg(e){const d=e.data,st=d[0];
   if(hi===0x90&&d[2]>0)noteIn(ch,d[1],d[2]);else if(hi===0x80||hi===0x90)noteOffIn(ch,d[1]);
 }
 function qStep(){if(!playing||curStep<0)return null;return performance.now()-curT>sd()/2?(curStep+1)%pat().len:curStep}
+/* where an incoming note goes: the open Keys tab takes the K.O. II's own notes; otherwise drum notes go to their group */
+function route(ch,n){
+  if(isK()&&ch===S.drumCh)return{k:S.tr-4};
+  if(ch===S.drumCh&&n>=36&&n<84)return{g:(n-36)/12|0,l:(n-36)%12};
+  const k=S.keysCh.indexOf(ch);return k>=0?{k}:null}
 function noteIn(ch,n,v){
-  if(ch===S.drumCh&&n>=36&&n<84){const g=(n-36)/12|0,l=(n-36)%12;flash(g,l);
-    if(rec){const s=qStep();if(s!=null){pat().d[g][l][s]=v;if(S.tr===g)updCell(l,s);save();renderMarks()}}return}
-  const k=S.keysCh.indexOf(ch);if(k>=0&&rec){const s=qStep();if(s!=null)recPend[k][n]={s,t:performance.now(),v,p:n}}
+  const r=route(ch,n);if(!r)return;if(r.g!=null)flash(r.g,r.l);
+  if(!rec)return;
+  if(!recLive){
+    if(countLeft>0)return;
+    if(S.recMode!=='hit'&&playing)return;
+    if(!playing){if(S.sync==='ext'||S.recMode!=='hit')return;hitStart()}
+    else{recLive=true;renderRec();msg('Recording.')}}
+  const s=qStep();if(s==null)return;const now=performance.now();
+  if(r.g!=null){pat().d[r.g][r.l][s]=v;lastWrite.set(S.slot+':'+r.g+':'+s,now);if(S.tr===r.g)updCell(r.l,s);save();renderMarks()}
+  else recPend[r.k][n]={s,t:now,v,p:n,ch};
 }
-function noteOffIn(ch,n){const k=S.keysCh.indexOf(ch);if(k<0)return;const p=recPend[k][n];if(!p)return;delete recPend[k][n];addRec(k,p,performance.now())}
-function addRec(k,p,now){const P=pat(),l=Math.max(1,Math.min(P.len-p.s,Math.round((now-p.t)/sd())));const ns=P.k[k];
+function noteOffIn(ch,n){for(let k=0;k<2;k++){const p=recPend[k][n];if(p&&p.ch===ch){delete recPend[k][n];addRec(k,p,performance.now());return}}}
+function addRec(k,p,now){const P=pat(),l=Math.max(1,Math.min(P.len-p.s,Math.round((now-p.t)/sd())));const ns=P.k[k];lastWrite.set(S.slot+':'+(4+k)+':'+p.s,now);
   for(let i=ns.length-1;i>=0;i--)if(ns[i].p===p.p&&ns[i].s===p.s)ns.splice(i,1);ns.push({s:p.s,p:p.p,l,v:p.v});
   if(S.tr===4+k)renderEditor();save();renderMarks()}
 function flushRec(){const now=performance.now();recPend.forEach((m,k)=>{for(const n in m)addRec(k,m[n],now)});recPend=[{},{}]}
@@ -362,7 +408,7 @@ function renderMarks(){renderSlots();renderTabs()}
 function renderPages(){const z=zoomNow(),n=pat().len/z,ph=curStep>=0?Math.floor(curStep/z):-1;let h='';for(let i=0;i<n;i++)h+=`<button data-p="${i}" class="${i===S.page?'cur':''}${i===ph?' ph':''}">${i+1}</button>`;
   $('#pages').innerHTML=n>1?h:'';$('#zoom').textContent=S.zoom+' view';$('#follow').classList.toggle('on',S.follow);$('#view').textContent=S.view==='pads'?'Hide pads':'Pads';$('#view').classList.toggle('on',S.view==='pads')}
 const renderBpm=()=>{$('#bpm').value=S.bpm};
-function renderAll(){renderConn();renderBpm();$('#len').value=pat().len;const pl=$('#play');pl.classList.toggle('on',playing);pl.textContent=playing?'■':'▶';$('#rec').classList.toggle('on',rec);
+function renderAll(){renderConn();renderBpm();$('#len').value=pat().len;const pl=$('#play');pl.classList.toggle('on',playing);pl.textContent=playing?'■':'▶';renderRec();renderRecOpts();
   $('#vel').value=S.vel;$('#nlen').value=S.nlen;$('#nlen').hidden=!isK();renderSlots();renderTabs();renderPages();renderEditor();renderPads()}
 
 $('#slots').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const i=+b.dataset.i;
@@ -377,7 +423,19 @@ $('#zoom').onclick=()=>{S.zoom=S.zoom===16?8:16;S.page=0;renderPages();renderEdi
 $('#follow').onclick=()=>{S.follow=!S.follow;renderPages();save()};
 $('#view').onclick=()=>{S.view=S.view==='pads'?'grid':'pads';renderPages();renderPads();save()};
 $('#play').onclick=play;
-$('#rec').onclick=()=>{rec=!rec;if(rec)pushUndo();else flushRec();$('#rec').classList.toggle('on',rec);msg(rec?(playing?'Recording: play pads here or on the K.O. II.':'Record armed: press play, then play pads here or on the K.O. II.'):'')};
+$('#rec').onclick=()=>{audio();
+  if(rec){rec=false;recLive=false;if(countLeft>0&&S.sync!=='ext')countLeft=0;flushRec();renderRec();msg('');return}
+  rec=true;recLive=false;pushUndo();
+  if(playing){recLive=true;msg('Recording.')}
+  else if(S.sync==='ext')msg('Armed: press play on the K.O. II.');
+  else if(S.recMode==='now'){recLive=true;play();msg('Recording.')}
+  else if(S.recMode==='hit')msg('Waiting for your first hit, on the K.O. II or the pads here.');
+  else{play(S.recMode==='count2'?2:1);msg('Count-in…')}
+  renderRec()};
+$('#rmode').onchange=e=>{S.recMode=e.target.value;save()};
+$('#odub').onclick=()=>{S.overdub=!S.overdub;renderRecOpts();save()};
+$('#metro').onclick=()=>{S.metro=!S.metro;audio();renderRecOpts();save()};
+function renderRecOpts(){$('#rmode').value=S.recMode;$('#odub').textContent=S.overdub?'Overdub':'Replace';$('#odub').classList.toggle('on',!S.overdub);$('#metro').classList.toggle('on',S.metro)}
 const setBpm=v=>{S.bpm=ci(v,40,240,120);renderBpm();save()};
 $('#bm').onclick=()=>setBpm(S.bpm-1);$('#bp').onclick=()=>setBpm(S.bpm+1);$('#bpm').onchange=e=>setBpm(e.target.value);
 let taps=[];$('#tap').onclick=()=>{const n=performance.now();taps=taps.filter(t=>n-t<2500);taps.push(n);if(taps.length>1)setBpm(60000/((n-taps[0])/(taps.length-1)))};
@@ -390,7 +448,8 @@ $('#nlen').onchange=e=>{S.nlen=+e.target.value;save()};
 
 /* setup sheet */
 const sheet=$('#sheet');
-function openSheet(){$('#chD').value=S.drumCh;$('#chK1').value=S.keysCh[0];$('#chK2').value=S.keysCh[1];$('#sync').value=S.sync;$('#swing').value=S.swing;$('#swv').textContent=S.swing+'%';$('#snd').checked=S.sound;sheet.hidden=false}
+function openSheet(){$('#chD').value=S.drumCh;$('#chK1').value=S.keysCh[0];$('#chK2').value=S.keysCh[1];$('#sync').value=S.sync;$('#swing').value=S.swing;$('#swv').textContent=S.swing+'%';$('#snd').checked=S.sound;$('#auto').checked=S.autoArm;sheet.hidden=false}
+$('#auto').onchange=e=>{S.autoArm=e.target.checked;save()};
 $('#gear').onclick=openSheet;$('#shx').onclick=()=>{sheet.hidden=true};sheet.addEventListener('click',e=>{if(e.target===sheet)sheet.hidden=true});
 $('#conn').onclick=()=>{if(acc&&out)openSheet();else connect()};
 $('#scan').onclick=()=>{acc?ports():connect()};
@@ -414,7 +473,10 @@ $('#file').onchange=e=>{const f=e.target.files[0];if(f)f.text().then(importText)
 
 /* loop */
 function frame(){const now=performance.now();
-  while(queue.length&&queue[0].t<=now){const q=queue.shift();curStep=q.s;curT=q.t;
+  while(queue.length&&queue[0].t<=now){const q=queue.shift();
+    if(q.c!=null){msg('Count-in: '+q.c);continue}
+    if(q.live){renderRec();msg('Recording.');continue}
+    curStep=q.s;curT=q.t;
     if(q.slot!==edSlot){$('#len').value=pat().len;renderMarks();renderEditor()}
     const z=zoomNow(),pg=Math.floor(q.s/z);if(S.follow&&pg!==S.page){S.page=pg;renderEditor()}
     if(q.s%z===0||!(q.s%4))renderPages();showPH(q.s)}
