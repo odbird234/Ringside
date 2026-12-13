@@ -74,11 +74,14 @@ dependencies, so the app works offline once installed.
 3. Storage and startup
 4. Audio preview (phone-speaker sounds and metronome click)
 5. MIDI out (`padNote`, `connect`, `ports`)
-6. **Transport**: worker timer, lookahead scheduler, `fire`, `adv`, count-in, idle clock
+6. **Transport**: worker timer, lookahead scheduler, `fire`, `adv`/`nextCol`, count-in, idle clock.
+   In Song mode `songPos` is the playing position, `nextPos` the one after it, and
+   `pendingPos`/`pendingSc` are cued jumps taken at the end of a column
 7. Incoming MIDI: clock follow, `route`, `handleIn` (recording), `noteOff`
 8. Editor: grid and piano roll rendering and gestures
 9. Pads view
-10. Scenes, groups, patterns UI
+10. Scenes, groups, patterns UI, and the song arrangement grid (`songApply`,
+    `setCell` copy-on-write on scenes, gestures, pattern picker)
 11. Projects
 12. **K.O. II backup import**: ZIP reader, EP TAR reader, `parseProject`
 13. Setup sheet and JSON backup

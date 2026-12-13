@@ -32,11 +32,11 @@ def free_port():
 
 class App:
     """One fresh browser context (empty storage) with the fake K.O. II."""
-    def __init__(self, browser, url, pre=None):
-        self.browser, self.url, self.pre, self.errors = browser, url, pre, []
+    def __init__(self, browser, url, pre=None, touch=False):
+        self.browser, self.url, self.pre, self.touch, self.errors = browser, url, pre, touch, []
 
     async def __aenter__(self):
-        self.ctx = await self.browser.new_context(viewport={"width": 390, "height": 844})
+        self.ctx = await self.browser.new_context(viewport={"width": 390, "height": 844}, has_touch=self.touch, is_mobile=self.touch)
         await self.ctx.add_init_script(FAKE_MIDI)
         if self.pre:
             await self.ctx.add_init_script(self.pre)
@@ -232,6 +232,283 @@ async def test_offline(b, url):
     await pg.reload(); assert await pg.title() == "Ringside sequencer"
     await pg.goto(url + "guide.html"); assert await pg.title() == "Ringside guide"
     await ctx.close()
+
+
+# ---------------------------------------------------------------- song arrangement
+
+def pat(bars, *notes):
+    """notes: (tick, lane) pairs, played on group pads at normal velocity"""
+    return {"bars": bars, "ev": [[t, l, 60, 100, 24] for t, l in notes]}
+
+
+def song_proj(scenes, song, a_pats, b_pats=None, bpm=240, swing=0):
+    return {"name": "Song", "bpm": bpm, "swing": swing, "groups": [grp(a_pats), grp(b_pats or {}), grp(), grp()],
+            "scenes": scenes, "sc": 0, "song": song, "songOn": True}
+
+
+def sc(a, b=0, ts=(4, 4)):
+    return {"p": [a, b, 0, 0], "ts": list(ts)}
+
+
+# four 1-bar scenes; scene k plays group A pattern k+1, one note on lane 3+k (MIDI note 39+k) on the downbeat
+FOUR = dict(scenes=[sc(k + 1) for k in range(4)], a_pats={str(k + 1): pat(1, (0, 3 + k)) for k in range(4)})
+
+
+async def import_fixture(a):
+    subprocess.run([sys.executable, str(ROOT / "tests" / "make_fixture.py")], check=True, capture_output=True)
+    await a.pg.click("#gear"); await a.pg.set_input_files("#pakFile", str(FIXTURE)); await a.pg.wait_for_timeout(1200)
+    await a.pg.click("#impGo"); await a.pg.wait_for_timeout(400)
+
+
+async def open_arr(a):
+    await a.pg.click("#arrBtn"); await a.pg.wait_for_timeout(100)
+
+
+async def tap_cell(a, c, g):
+    """tap a grid cell, then wait out the double-tap window"""
+    await a.pg.click(f'.ac[data-c="{c}"][data-g="{g}"]'); await a.pg.wait_for_timeout(420)
+
+
+async def cells(a, g):
+    return await a.pg.evaluate(f"[...document.querySelectorAll('.ac[data-g=\"{g}\"]')].map(e=>e.firstChild.textContent)")
+
+
+async def hold_drag(a, frm, to):
+    """long-press frm (~300 ms), then drag to `to` and let go (mouse pointer)"""
+    await a.pg.locator(frm).scroll_into_view_if_needed()
+    b1 = await a.pg.locator(frm).bounding_box(); b2 = await a.pg.locator(to).bounding_box()
+    await a.pg.mouse.move(b1["x"] + b1["width"] / 2, b1["y"] + b1["height"] / 2); await a.pg.mouse.down()
+    await a.pg.wait_for_timeout(400)
+    await a.pg.mouse.move(b2["x"] + b2["width"] / 2, b2["y"] + b2["height"] / 2, steps=8); await a.pg.mouse.up()
+    await a.pg.wait_for_timeout(100)
+
+
+async def song_state(a):
+    P = (await a.saved())["p"]
+    return P["song"], P["scenes"], P
+
+
+def check_notes(on, expected, upto):
+    """every expected (note, ms) is there within 1 ms, and nothing else sounds before `upto` ms"""
+    got = sorted((n, t) for _, n, t in on if t < upto)
+    for n, t in expected:
+        assert any(x == n and abs(y - t) < 1 for x, y in got), f"note {n} at {t} ms missing; got {got}"
+    assert len(got) == len(expected), f"expected {sorted(expected)}, got {got}"
+
+
+async def at(a, t0, sec):
+    """wait until `sec` seconds after the wall time t0"""
+    await a.pg.wait_for_timeout(max(0, (t0 + sec - time.time()) * 1000))
+
+
+async def test_arrange_grid_from_fixture(b, url):
+    async with App(b, url) as a:
+        await import_fixture(a); await open_arr(a)
+        heads = await a.pg.evaluate("[...document.querySelectorAll('.ah[data-c]')].map(e=>[e.querySelector('b').textContent,(e.querySelector('.ts')||{}).textContent||'',e.querySelector('small').textContent])")
+        assert heads == [["1", "", "S1 · 2b"], ["2", "6/4", "S3 · 2b"], ["3", "", "S1 · 2b"]], heads
+        assert await cells(a, 0) == ["1", "1", "1"] and await cells(a, 1) == ["·", "2", "·"]
+        ticks = await a.pg.evaluate("[0,1].map(g=>document.querySelectorAll(`.ac[data-c=\"1\"][data-g=\"${g}\"] i`).length)")
+        assert ticks == [0, 1], "group B's 1-bar pattern loops once inside the 2-bar 6/4 column"
+
+
+async def test_arrange_paint_forks_shared_scene(b, url):
+    async with App(b, url) as a:
+        await import_fixture(a); await open_arr(a)
+        await tap_cell(a, 0, 1)                      # scene 1 is used by positions 1 and 3
+        song, scenes, P = await song_state(a)
+        assert song == [1, 2, 0], "position 1 moves to the lowest free scene slot (2)"
+        assert scenes[1] == {"p": [1, 1, 0, 0], "ts": [4, 4]} and scenes[0]["p"] == [1, 0, 0, 0], "position 3 is unchanged"
+        assert P["groups"][1]["pats"]["1"] == {"bars": 1, "ev": [], "auto": []}, "painting a number with no pattern creates an empty 1-bar one"
+        assert await cells(a, 1) == ["1", "2", "·"]
+
+
+async def test_arrange_paint_back_reuses_scene(b, url):
+    async with App(b, url) as a:
+        await import_fixture(a); await open_arr(a)
+        await tap_cell(a, 0, 1)
+        await tap_cell(a, 0, 1); assert not await a.pg.is_hidden("#pick"), "tapping a filled cell opens the picker"
+        await a.pg.click("#pkNone")
+        song, scenes, _ = await song_state(a)
+        assert song == [0, 2, 0] and len(scenes) == 3, "same content points back at the original scene; no new slot"
+        assert scenes[1]["p"] == [1, 1, 0, 0], "scenes are never deleted automatically"
+
+
+async def test_arrange_paint_single_use_in_place(b, url):
+    async with App(b, url) as a:
+        await import_fixture(a); await open_arr(a)
+        await tap_cell(a, 1, 2)                      # scene 3 is used only by position 2
+        song, scenes, P = await song_state(a)
+        assert song == [0, 2, 0] and len(scenes) == 3 and scenes[2] == {"p": [1, 2, 1, 0], "ts": [6, 4]}, "edited in place, slot kept"
+        assert "1" in P["groups"][2]["pats"]
+
+
+async def test_arrange_duplicate_move_delete(b, url):
+    async with App(b, url, seeded(song_proj(song=[0, 1, 2, 3], **FOUR))) as a:
+        await open_arr(a)
+        await hold_drag(a, '.ah[data-c="1"]', '.ah[data-c="2"]')
+        assert "Positions 2–3 selected" in await a.pg.text_content("#arrInfo")
+        await a.pg.click("#selDup"); song, scenes, _ = await song_state(a)
+        assert song == [0, 1, 2, 1, 2, 3] and len(scenes) == 4, "duplicate adds positions, not scenes"
+        await a.pg.click("#selR"); assert (await song_state(a))[0] == [0, 1, 2, 3, 1, 2]
+        await a.pg.click("#selL"); assert (await song_state(a))[0] == [0, 1, 2, 1, 2, 3]
+        await a.pg.click("#selDel"); assert (await song_state(a))[0] == [0, 1, 2, 3]
+        await a.pg.click("#arrUndo"); assert (await song_state(a))[0] == [0, 1, 2, 1, 2, 3], "each action is one undo step"
+        await a.pg.click("#arrAdd"); song, scenes, _ = await song_state(a)
+        assert song == [0, 1, 2, 1, 2, 3, 3] and len(scenes) == 4, "+ repeats the last column's scene"
+
+
+async def test_arrange_gestures(b, url):
+    proj = song_proj(scenes=[sc(1), sc(2)], song=[0, 1, 1, 1], a_pats={"1": pat(1, (0, 3)), "2": pat(2, (0, 4))})
+    async with App(b, url, seeded(proj)) as a:
+        await open_arr(a)
+        await hold_drag(a, '.ac[data-c="0"][data-g="0"]', '.ac[data-c="3"][data-g="0"]')
+        song, scenes, _ = await song_state(a)
+        assert song == [0, 0, 0, 0] and len(scenes) == 2, "drag-fill reuses the identical scene"
+        await a.pg.click("#arrUndo"); assert (await song_state(a))[0] == [0, 1, 1, 1], "one drag is one undo step"
+        await tap_cell(a, 0, 0); await a.pg.click("#pkCopy")
+        song, scenes, P = await song_state(a)
+        assert P["groups"][0]["pats"]["3"]["ev"] == P["groups"][0]["pats"]["1"]["ev"] and scenes[0]["p"][0] == 3, "copy as new number"
+        await a.pg.dblclick('.ac[data-c="1"][data-g="1"]'); await a.pg.wait_for_timeout(400)
+        st = await a.saved()
+        assert st["p"]["sc"] == st["p"]["song"][1] and st["m"]["S"]["tr"] == 1, "double-tap opens that scene and group in the editor"
+
+
+async def test_arrange_limits(b, url):
+    async with App(b, url, seeded(song_proj(song=[0] * 98, **FOUR))) as a:
+        await open_arr(a)
+        await hold_drag(a, '.ah[data-c="0"]', '.ah[data-c="1"]')
+        await a.pg.click("#selDup")
+        assert len((await song_state(a))[0]) == 98, "no partial insert past 99 positions"
+        assert "99 positions" in await a.pg.text_content("#msg")
+        await a.pg.click("#arrAdd"); await a.pg.click("#arrAdd")
+        assert len((await song_state(a))[0]) == 99
+    full = song_proj(scenes=[sc(k + 1) for k in range(99)], song=[0, 0], a_pats={"1": pat(1, (0, 3))})
+    async with App(b, url, seeded(full)) as a:
+        await open_arr(a)
+        await tap_cell(a, 0, 1)
+        song, scenes, P = await song_state(a)
+        assert song == [0, 0] and len(scenes) == 99 and scenes[0]["p"] == [1, 0, 0, 0] and P["groups"][1]["pats"] == {}, "nothing changes"
+        assert "99 scenes" in await a.pg.text_content("#msg")
+        assert await a.pg.is_disabled("#arrUndo"), "a refused edit leaves no undo step"
+
+
+async def test_arrange_song_timing(b, url):
+    # 3/4 column (1 bar) then a 4/4 column of 2 bars where group A's 1-bar pattern loops; 240 BPM: a 16th = 62.5 ms, swing 20% = 12.5 ms
+    proj = song_proj(scenes=[sc(1, 0, (3, 4)), sc(1, 2)], song=[0, 1], swing=20,
+                     a_pats={"1": pat(1, (0, 3), (72, 4), (312, 5))}, b_pats={"2": pat(2, (384, 0), (408, 1))})
+    async with App(b, url, seeded(proj)) as a:
+        await a.connect(); await a.pg.evaluate("__sent.length=0")
+        await a.pg.click("#play"); await a.pg.wait_for_timeout(3300); await a.pg.click("#play")
+        check_notes(await a.note_ons(), [
+            (39, 0), (40, 200),                          # 3/4 column: step 13 doesn't exist, so note 41 is silent
+            (39, 750), (40, 950), (41, 1575),            # 4/4 column, swung odd steps
+            (39, 1750), (40, 1950), (41, 2575),          # group A loops in bar 2
+            (48, 1750), (49, 1825),                      # group B's bar 2
+            (39, 2750), (40, 2950)], 3150)               # the song loops
+
+
+async def test_arrange_play_from_and_cue(b, url):
+    async with App(b, url, seeded(song_proj(song=[0, 1, 2], **FOUR))) as a:
+        await a.connect(); await open_arr(a); await a.pg.evaluate("__sent.length=0")
+        await a.pg.click('.ah[data-c="1"]'); await a.pg.click("#selPlay"); t0 = time.time()
+        await at(a, t0, 1.3)
+        await a.pg.click("#selPlay")                 # cue position 2 again while position 3 plays
+        assert "cue" in await a.pg.get_attribute('.ah[data-c="1"]', "class")
+        await at(a, t0, 4.35); await a.pg.click("#play")
+        check_notes(await a.note_ons(), [(40, 0), (41, 1000), (40, 2000), (41, 3000), (39, 4000)], 4300)
+
+
+async def test_arrange_empty_column(b, url):
+    proj = song_proj(scenes=[sc(1), {"p": [0, 0, 0, 0], "ts": [3, 4]}], song=[0, 1, 0], a_pats={"1": pat(1, (0, 3))})
+    async with App(b, url, seeded(proj)) as a:
+        await a.connect(); await open_arr(a); await a.pg.evaluate("__sent.length=0")
+        assert "1b" in await a.pg.text_content('.ah[data-c="1"]')
+        await a.pg.click("#play"); await a.pg.wait_for_timeout(2300); await a.pg.click("#play")
+        check_notes(await a.note_ons(), [(39, 0), (39, 1750)], 2100)   # one silent 3/4 bar = 750 ms
+
+
+async def test_arrange_delete_while_playing(b, url):
+    async with App(b, url, seeded(song_proj(song=[0, 1, 2, 3], **FOUR))) as a:
+        await a.connect(); await open_arr(a); await a.pg.evaluate("__sent.length=0")
+        await a.pg.click("#play"); t0 = time.time()
+        await at(a, t0, 1.3)                         # position 2 playing: delete an earlier position
+        await a.pg.click('.ah[data-c="0"]'); await a.pg.click("#selDel")
+        await at(a, t0, 2.3)                         # scene 3 playing: delete the playing position
+        await a.pg.click('.ah[data-c="1"]'); await a.pg.click("#selDel")
+        assert (await song_state(a))[0] == [1, 3]
+        await at(a, t0, 4.35); await a.pg.click("#play")
+        check_notes(await a.note_ons(), [(39, 0), (40, 1000), (41, 2000), (42, 3000), (40, 4000)], 4300)
+
+
+async def test_arrange_missing_pattern(b, url):
+    proj = song_proj(scenes=[sc(5, 1)], song=[0], a_pats={}, b_pats={"1": pat(1, (0, 0))})
+    async with App(b, url, seeded(proj)) as a:
+        await a.connect(); await open_arr(a); await a.pg.evaluate("__sent.length=0")
+        assert "miss" in await a.pg.get_attribute('.ac[data-c="0"][data-g="0"]', "class")
+        await a.pg.click("#play"); await a.pg.wait_for_timeout(1300); await a.pg.click("#play")
+        check_notes(await a.note_ons(), [(48, 0), (48, 1000)], 1200)
+
+
+async def test_arrange_backup_round_trip(b, url):
+    proj = song_proj(scenes=[sc(1), sc(0), sc(2, 1, (3, 4))], song=[0, 2, 0, 2, 2], a_pats=FOUR["a_pats"])
+    async with App(b, url, seeded(proj)) as a:
+        await a.pg.click("#gear"); await a.pg.click("#cpy"); await a.pg.wait_for_timeout(200)
+        dumped = await a.pg.input_value("#paste") or await a.pg.evaluate("navigator.clipboard.readText()")
+        await a.pg.fill("#paste", dumped); await a.pg.click("#load")
+        song, scenes, _ = await song_state(a)
+        assert song == proj["song"] and scenes == proj["scenes"]
+
+
+async def test_arrange_scene_tap_in_song(b, url):
+    async with App(b, url, seeded(song_proj(song=[0, 1], **FOUR))) as a:
+        await a.connect(); await a.pg.evaluate("__sent.length=0")
+        await a.pg.click("#play"); t0 = time.time()
+        await at(a, t0, 0.3); await a.pg.click('#scenes button[data-i="2"]')
+        assert "pend" in await a.pg.get_attribute('#scenes button[data-i="2"]', "class")
+        await at(a, t0, 3.35); await a.pg.click("#play")
+        check_notes(await a.note_ons(), [(39, 0), (41, 1000), (40, 2000), (39, 3000)], 3300)
+
+
+async def test_arrange_phone_layout(b, url):
+    async with App(b, url, seeded(song_proj(song=[k % 4 for k in range(40)], **FOUR))) as a:
+        await open_arr(a)
+        for _ in range(3):
+            r = await a.pg.evaluate("""(()=>{const w=document.getElementById('arw');return{page:document.documentElement.scrollWidth,
+                inner:innerWidth,sw:w.scrollWidth,cw:w.clientWidth}})()""")
+            assert r["page"] <= r["inner"] and r["sw"] > r["cw"], f"no page scroll, the grid scrolls: {r}"
+            await a.pg.click("#arrZoom")
+        await a.pg.click('.ah[data-c="0"]')
+        tops = await a.pg.evaluate("[...document.querySelectorAll('#selBar button, #arrZoom, #arrUndo, #songClr')].map(e=>[e.parentNode.id||e.parentNode.className,e.offsetTop])")
+        rows = {}
+        for parent, top in tops: rows.setdefault(parent, set()).add(top)
+        assert all(len(v) == 1 for v in rows.values()), f"buttons stay on one line: {tops}"
+
+
+async def touch_drag(a, x, y, dx, hold=0):
+    """one finger through Chrome's real touch input: down, optionally hold, slide dx pixels, lift"""
+    cdp = await a.ctx.new_cdp_session(a.pg)
+    await cdp.send("Input.dispatchTouchEvent", {"type": "touchStart", "touchPoints": [{"x": x, "y": y}]})
+    if hold: await a.pg.wait_for_timeout(hold)
+    for i in range(1, 11):
+        await cdp.send("Input.dispatchTouchEvent", {"type": "touchMove", "touchPoints": [{"x": x + dx * i / 10, "y": y}]})
+    await cdp.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
+    await a.pg.wait_for_timeout(300)
+
+
+async def test_arrange_touch(b, url):
+    async with App(b, url, seeded(song_proj(song=[k % 4 for k in range(40)], **FOUR)), touch=True) as a:
+        await open_arr(a)
+        c = await a.pg.locator('.ac[data-c="0"][data-g="0"]').bounding_box(); y = c["y"] + c["height"] / 2
+        await touch_drag(a, 300, y, -200)
+        assert await a.pg.evaluate("arw.scrollLeft") > 100, "a one-finger swipe scrolls the grid inside its box"
+        assert await a.pg.evaluate("scrollX") == 0 and (await song_state(a))[0][:4] == [0, 1, 2, 3], "no page scroll, nothing painted"
+        await a.pg.evaluate("arw.scrollLeft=0"); await a.pg.wait_for_timeout(100)
+        await touch_drag(a, c["x"] + 20, y, 165, hold=450)
+        assert await a.pg.evaluate("arw.scrollLeft") == 0, "after a hold, dragging fills instead of scrolling"
+        assert (await song_state(a))[0][:5] == [0, 0, 0, 0, 0]
+        await a.pg.tap('.ac[data-c="1"][data-g="1"]'); await a.pg.wait_for_timeout(400)
+        song, scenes, _ = await song_state(a)
+        assert scenes[song[1]]["p"][1] == 1, "a tap on an empty cell paints"
 
 
 # ---------------------------------------------------------------- runner

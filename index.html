@@ -96,7 +96,42 @@ small,.mu{color:var(--mu);font-size:13px}
   <div class="proj"><select id="projSel" aria-label="Project"></select><button id="projBtn">Projects</button></div>
   <div class="lbl"><span>Scenes</span><span id="scInfo"></span></div>
   <div class="scs" id="scenes"></div>
-  <div class="row"><button id="song">Song off</button><button id="songEd">Edit song</button><span id="chainTxt"></span><button id="songClr">Clear</button></div>
+  <div class="row"><button id="song">Song off</button><button id="arrBtn">Arrange</button><span id="chainTxt"></span></div>
+
+<style>
+#arr[hidden],#selBar[hidden]{display:none}
+.arrbar{margin:4px 0 6px}
+#arrInfo{flex:1;font-size:13px;color:var(--mu);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.arw{position:relative;overflow-x:auto;overscroll-behavior-x:contain;background:var(--pn);border-radius:12px;padding:6px 6px 8px 0;scrollbar-width:thin;-webkit-touch-callout:none}
+.ag{display:flex;flex-direction:column;gap:3px;width:max-content;min-width:100%}
+.ar{display:flex;gap:3px}
+.al{position:sticky;left:0;z-index:2;flex:none;width:30px;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:14px;background:var(--pn);color:var(--mu)}
+.ah{flex:none;height:40px;border-radius:6px;background:var(--c0);position:relative;overflow:hidden;padding:2px 4px;line-height:1.15;font-size:14px;display:flex;flex-direction:column;justify-content:center;white-space:nowrap;cursor:pointer}
+.ah small{font-size:10px;color:var(--mu)}
+.ah .ts{font-size:9px;padding:0 3px;margin-left:3px;font-weight:700}
+.ah .pg{position:absolute;left:0;bottom:0;height:3px;width:0;background:var(--ac)}
+.ah.sel{background:var(--ink);color:var(--bg)}.ah.sel small{color:inherit}
+.ah.ph{box-shadow:inset 0 0 0 2px var(--ac)}
+.ah.cue{animation:bl .5s steps(2) infinite}
+.ac{flex:none;height:38px;border-radius:6px;background:var(--c0);position:relative;overflow:hidden;font-weight:800;font-size:15px;color:#141414;display:flex;align-items:center;padding-left:5px;cursor:pointer}
+.ac.e{color:transparent}
+.ac.miss{background:repeating-linear-gradient(135deg,var(--c1) 0 4px,transparent 4px 8px);color:var(--mu);box-shadow:inset 0 0 0 1px var(--mu)}
+.ac i{position:absolute;top:0;bottom:0;width:2px;margin-left:-1px;background:rgb(0 0 0/.32)}
+.ac.sel{box-shadow:inset 0 0 0 2px var(--ink)}
+.ac.ph{box-shadow:inset 0 -4px 0 var(--ac)}
+.ac.ph.sel{box-shadow:inset 0 0 0 2px var(--ink),inset 0 -5px 0 var(--ac)}
+.ag.nar .ac{font-size:10px;padding-left:1px}.ag.nar .ah{padding:2px 1px;font-size:11px}
+.ah.add{width:44px;min-height:0;padding:0;font-size:22px;align-items:center;background:var(--c1);color:var(--ink)}
+.selbar{display:flex;gap:6px;margin:8px 0 0}
+.selbar button{flex:1 1 auto;padding:0 6px;font-size:14px}
+.selbar .sq{flex:0 0 40px}
+</style>
+  <div id="arr" hidden>
+    <div class="row arrbar"><button id="arrZoom">Fit</button><span id="arrInfo"></span><button id="arrUndo" disabled>Undo</button><button id="songClr">Clear</button></div>
+    <div class="arw" id="arw"><div class="ag" id="ag"></div></div>
+    <div class="selbar" id="selBar" hidden><button id="selPlay">Play here</button><button id="selDup">Duplicate</button><button id="selL" class="sq" aria-label="Move left">◀</button><button id="selR" class="sq" aria-label="Move right">▶</button><button id="selDel">Delete</button><button id="selX" class="sq" aria-label="Clear selection">✕</button></div>
+    <p class="hint" id="arrHint">Tap an empty cell to paint a pattern, tap a number to choose one, hold and drag along a row to fill. Double-tap to edit. Tap the numbers on top to select positions.</p>
+  </div>
   <div class="tabs" id="tabs"></div>
   <div class="row pb">
     <button id="pPrev" aria-label="Previous pattern">◀</button><b id="pNum"></b><button id="pNext" aria-label="Next pattern">▶</button>
@@ -166,8 +201,13 @@ small,.mu{color:var(--mu);font-size:13px}
 </main>
 
 <style>
-#sheet{position:fixed;inset:0;background:rgb(0 0 0/.5);display:flex;justify-content:center;align-items:flex-end;z-index:9}
-#sheet[hidden]{display:none}
+#sheet,#pick{position:fixed;inset:0;background:rgb(0 0 0/.5);display:flex;justify-content:center;align-items:flex-end;z-index:9}
+#sheet[hidden],#pick[hidden]{display:none}
+.pl{display:grid;grid-template-columns:repeat(auto-fill,minmax(70px,1fr));gap:6px;margin:12px 0}
+.pl button{height:56px;display:flex;flex-direction:column;align-items:center;justify-content:center;line-height:1.15;padding:0 4px}
+.pl small{font-weight:500;font-size:12px}
+.pl button.cur{outline:3px solid var(--ac);outline-offset:-3px}
+.pk{display:grid;grid-template-columns:1fr 1fr;gap:6px}
 .sh{background:var(--pn);width:100%;max-width:560px;max-height:88vh;overflow-y:auto;border-radius:18px 18px 0 0;padding:16px 16px 28px;user-select:text;-webkit-user-select:text}
 .shh{display:flex;justify-content:space-between;align-items:center;position:sticky;top:-16px;background:var(--pn);padding:6px 0;z-index:1}
 .shh b{font-size:20px}
@@ -224,6 +264,12 @@ button.warn{background:#e3262b;color:#fff}
   </ul>
 </div></div>
 
+<div id="pick" hidden><div class="sh">
+  <div class="shh"><b id="pickT">Pattern</b><button id="pickX">Close</button></div>
+  <div class="pl" id="pickL"></div>
+  <div class="pk"><button id="pkNew">New empty</button><button id="pkCopy">Copy as new number</button><button id="pkNone">None</button><button id="pkEdit">Open in editor</button></div>
+</div></div>
+
 <script>
 {
 const $=s=>document.querySelector(s);
@@ -276,7 +322,7 @@ function fromV1(o,name){const q=newProject(name),os=o.S||{};q.bpm=cf(os.bpm,40,4
   if(!q.scenes.length)q.scenes=[{p:[1,1,1,1],ts:[4,4]}];
   q.song=(Array.isArray(os.chain)?os.chain:[]).map(x=>ci(x,0,q.scenes.length-1,0)).slice(0,99);q.songOn=!!os.chainOn;q.sc=ci(os.slot,0,q.scenes.length-1,0);return q}
 
-let S={drumCh:1,sync:'int',sound:true,vel:100,nlen:2,tr:0,view:'grid',mode:'grid',pad:[9,9,9,9],page:0,zoom:16,follow:true,kOct:3,outName:'',inName:'',recMode:'hit',overdub:true,metro:false,autoArm:false,idleClock:false,cur:null,rollScroll:{}};
+let S={drumCh:1,sync:'int',sound:true,vel:100,nlen:2,tr:0,view:'grid',mode:'grid',pad:[9,9,9,9],page:0,zoom:16,follow:true,kOct:3,outName:'',inName:'',recMode:'hit',overdub:true,metro:false,autoArm:false,idleClock:false,cur:null,rollScroll:{},arr:false,arrZoom:'fit'};
 let list=[],P=null,startNote='';
 function saveNow(){try{localStorage.setItem(KEY,JSON.stringify({S,list}));if(P)localStorage.setItem(pkey(P.id),JSON.stringify(P))}catch(e){msg('Could not save: browser storage is full. Back up, then delete projects you no longer need.')}}
 let saveT=0;const save=()=>{if(saveT)return;saveT=setTimeout(()=>{saveT=0;saveNow()},300)};
@@ -285,6 +331,7 @@ function loadProject(id){try{const j=JSON.parse(localStorage.getItem(pkey(id)));
 try{const j=JSON.parse(localStorage.getItem(KEY));if(j){Object.assign(S,j.S||{});list=Array.isArray(j.list)?j.list.filter(x=>x&&typeof x.id==='string').map(x=>({id:x.id,name:String(x.name||'Project').slice(0,60)})):[]}}catch(e){}
 if(!Array.isArray(S.pad)||S.pad.length!==4)S.pad=[9,9,9,9];
 if(!S.rollScroll||typeof S.rollScroll!=='object')S.rollScroll={};
+if(!['fit','wide','narrow'].includes(S.arrZoom))S.arrZoom='fit';
 if(!list.length){let old=null;try{old=JSON.parse(localStorage.getItem(OLD))}catch(e){}
   if(old&&Array.isArray(old.bank)){for(const k of ['drumCh','sync','sound','vel','nlen','zoom','follow','kOct','outName','inName','recMode','overdub','metro','autoArm','idleClock'])if(old.S&&old.S[k]!==undefined)S[k]=old.S[k];
     P=fromV1(old,'My beats');startNote='Ringside now works like the K.O. II: your 8 patterns are scenes 1–8, and your earlier copy is still kept.'}
@@ -309,8 +356,10 @@ const sceneHas=sc=>[0,1,2,3].some(g=>{const p=getPat(g,sc);return p&&p.ev.length
 
 /* undo */
 const undo=[];
-const pushUndo=()=>{undo.push(JSON.stringify(P));if(undo.length>40)undo.shift();$('#undo').disabled=false};
-function doUndo(){const u=undo.pop();if(u){P=cleanProject(JSON.parse(u));renderAll();save()}$('#undo').disabled=!undo.length}
+const undoUI=()=>{$('#undo').disabled=$('#arrUndo').disabled=!undo.length};
+const keepUndo=snap=>{undo.push(snap);if(undo.length>40)undo.shift();undoUI()};
+const pushUndo=()=>keepUndo(JSON.stringify(P));
+function doUndo(){const u=undo.pop();if(u){P=cleanProject(JSON.parse(u));renderAll();save()}undoUI()}
 
 /* audio preview */
 let ac=null,nb=null;
@@ -353,7 +402,9 @@ function fill(sel,lst,cur){const el=$(sel);el.textContent='';if(!lst.length){con
 function renderConn(){const b=$('#conn');b.classList.toggle('on',!!out);b.textContent=out?'● '+(looksKO(out.name)?'K.O. II':out.name.slice(0,14)):acc?'No device':'Connect'}
 
 /* ---------- transport: a step loop at 16ths; events inside each step keep their exact tick ---------- */
-let playing=false,abs=0,nextT=0,queue=[],curAbs=-1,curT=0,pendingSc=null,songPos=0,ticks=0,tickTimes=[],wake=null,rec=false,recLive=false,countLeft=0;
+/* Song mode: songPos = the song position playing now (-1 while a tapped scene plays once, or after the playing position was deleted),
+   nextPos = the position after this column, pendingPos = a position cued with Play here (taken at the end of the column, like pendingSc). */
+let playing=false,abs=0,nextT=0,queue=[],curAbs=-1,curT=0,pendingSc=null,songPos=-1,nextPos=0,pendingPos=null,ticks=0,tickTimes=[],wake=null,rec=false,recLive=false,countLeft=0;
 const pend=new Map(),lastWrite=new Map();
 const sd=()=>60000/P.bpm/4,tk=()=>60000/P.bpm/PPQ;
 let worker=null,iv=0;
@@ -367,10 +418,10 @@ function idleTick(){if(!idleWanted()){idleOn=false;return}const now=performance.
   while(lastClk+d<now+40){lastClk+=d;send([0xF8],lastClk)}}
 const clk=t=>{if(t>lastClk+1){send([0xF8],t);lastClk=t}};
 async function lockWake(on){try{if(on&&navigator.wakeLock&&!wake)wake=await navigator.wakeLock.request('screen');else if(!on&&wake){wake.release();wake=null}}catch(e){}}
-function play(countBars=0){
+function play(countBars=0,start=0){
   if(playing){stop(true);return}
   if(S.sync==='ext'){msg('Following the K.O. II: press play on the device.');return}
-  audio();begin();nextT=performance.now()+80;if(idleOn&&S.sync==='out'){const g=lastClk+sd()/6;if(g>performance.now()+5)nextT=g}
+  audio();begin(start);nextT=performance.now()+80;if(idleOn&&S.sync==='out'){const g=lastClk+sd()/6;if(g>performance.now()+5)nextT=g}
   countLeft=countBars*spb(scene());if(!countLeft&&S.sync==='out')send([0xFA],nextT);runTimer(true);tick();
 }
 function hitStart(){audio();begin();const now=performance.now();nextT=now;countLeft=0;curAbs=0;curT=now;recLive=true;
@@ -378,14 +429,16 @@ function hitStart(){audio();begin();const now=performance.now();nextT=now;countL
 function applyRecStart(){countLeft=0;recLive=S.recMode==='now';if(S.recMode==='count1'||S.recMode==='count2')countLeft=(S.recMode==='count2'?2:1)*spb(scene());
   msg(recLive?'Recording.':countLeft?'Count-in, then recording.':'Armed: recording starts on your first hit.')}
 function renderRec(){const b=$('#rec');b.classList.toggle('on',rec&&recLive);b.classList.toggle('wait',rec&&!recLive)}
-function begin(){playing=true;abs=0;queue=[];ticks=0;
-  if(pendingSc!=null){P.sc=pendingSc;pendingSc=null}else if(P.songOn&&P.song.length){songPos=0;P.sc=P.song[0]}
+const songMode=()=>P.songOn&&P.song.length>0;
+function begin(start=0){playing=true;abs=0;queue=[];ticks=0;pendingPos=null;songPos=-1;nextPos=0;
+  if(pendingSc!=null){P.sc=pendingSc;pendingSc=null}
+  else if(songMode()){const n=P.song.length;songPos=Math.max(0,Math.min(n-1,start|0));nextPos=(songPos+1)%n;P.sc=P.song[songPos]}
   renderAll();lockWake(true)}
 function stop(sendStop){
   playing=false;if(sendStop&&S.sync==='out')send([0xFC]);
   const now=performance.now(),chs=new Set([S.drumCh]);P.groups.forEach(g=>g.ch.forEach(c=>{if(c)chs.add(c)}));
   for(const ch of chs){send([0xB0|(ch-1),123,0]);send([0xB0|(ch-1),123,0],now+150)}
-  flushRec();rec=false;recLive=false;countLeft=0;queue=[];curAbs=-1;pendingSc=null;showPH(-1);renderAll();save();lockWake(false);refreshTimer();
+  flushRec();rec=false;recLive=false;countLeft=0;queue=[];curAbs=-1;pendingSc=null;pendingPos=null;songPos=-1;showPH(-1);showArrPH(-1);renderAll();save();lockWake(false);refreshTimer();
 }
 function tick(){if(!playing){idleTick();return}if(S.sync==='ext')return;const now=performance.now();
   if(nextT<now-500)nextT=now+20;
@@ -393,13 +446,18 @@ function tick(){if(!playing){idleTick();return}if(S.sync==='ext')return;const no
     if(countLeft>0){if(countLeft%beat===0){click(nextT,countLeft%bar===0);queue.push({c:Math.ceil(countLeft/beat),t:nextT})}countLeft--;nextT+=d;
       if(!countLeft){if(rec){recLive=true;queue.push({live:1,t:nextT})}if(S.sync==='out')send([0xFA],nextT)}continue}
     fire(abs,nextT);if(S.sync==='out')for(let i=0;i<6;i++)clk(nextT+i*d/6);nextT+=d;adv()}}
-function fire(a,t,noClick){const sc=scene(),d=sd(),q=tk(),bar=spb(sc),beat=Math.max(1,Math.round(16/sc.ts[1]));queue.push({a,t,sc:P.sc});
+function fire(a,t,noClick){const sc=scene(),d=sd(),q=tk(),bar=spb(sc),beat=Math.max(1,Math.round(16/sc.ts[1]));queue.push({a,t,sc:P.sc,pos:songMode()?songPos:-1,len:sceneLen(sc)});
   if(rec&&recLive&&!S.overdub)eraseStep(a);
   if(S.metro&&!noClick&&a%beat===0)click(t,a%bar===0);
   for(let g=0;g<4;g++){const p=getPat(g,sc);if(!p)continue;const L=p.bars*bar,gs=a%L,w0=gs*TPS,sw=gs%2?P.swing/100*d:0;
     for(const e of p.ev)if(e[0]>=w0&&e[0]<w0+TPS)padNote(g,e[1],e[2],e[3],t+sw+(e[0]-w0)*q,Math.max(20,e[4]*q))}}
-function adv(){abs++;if(abs>=sceneLen(scene())){abs=0;
-  if(pendingSc!=null){P.sc=pendingSc;pendingSc=null}else if(P.songOn&&P.song.length){songPos=(songPos+1)%P.song.length;P.sc=P.song[songPos]}}}
+function adv(){abs++;if(abs>=sceneLen(scene())){abs=0;nextCol()}}
+/* end of a column: a tapped scene plays once (in Song mode the song then carries on after the position that just ended), else a cued position, else the next one. The song loops. */
+function nextCol(){const n=P.song.length;
+  if(pendingSc!=null){P.sc=pendingSc;pendingSc=null;if(songMode())songPos=-1;return}
+  if(!songMode())return;
+  let p=pendingPos!=null?pendingPos:nextPos;pendingPos=null;p=Number.isInteger(p)?((p%n)+n)%n:0;
+  songPos=p;nextPos=(p+1)%n;P.sc=P.song[p]}
 /* Replace mode: clear the open group's step as the playhead reaches it (only the chosen pad in Piano roll), unless a hit was just written there */
 function eraseStep(a){const g=S.tr,p=getPat(g);if(!p)return;const L=p.bars*spb(scene()),gs=a%L,lw=lastWrite.get(g+':'+gs);if(lw&&performance.now()-lw<sd()*3)return;
   const n0=p.ev.length;p.ev=p.ev.filter(e=>!(inStep(e,gs)&&(!roll()||e[1]===curPad())));if(p.ev.length!==n0){renderEditor();renderMarks();save()}}
@@ -522,16 +580,15 @@ padsEl.addEventListener('contextmenu',e=>e.preventDefault());
 padsEl.addEventListener('click',e=>{if(e.target.id==='om'&&S.kOct>0){S.kOct--;renderPads();save()}if(e.target.id==='op'&&S.kOct<7){S.kOct++;renderPads();save()}});
 
 /* ---------- scenes, groups, patterns ---------- */
-let songEdit=false;
 const sceneUsed=i=>P.scenes[i].p.some(Boolean)||i===P.sc||i===pendingSc||P.song.includes(i);
 function renderScenes(){let h='';P.scenes.forEach((s,i)=>{if(!sceneUsed(i))return;h+=`<button data-i="${i}" class="${i===P.sc?'cur':''}${sceneHas(s)?' has':''}${i===pendingSc?' pend':''}">${i+1}</button>`});
   if(P.scenes.length<99||P.scenes.some((x,k)=>!sceneUsed(k)))h+='<button id="scAdd" aria-label="New scene from copies of these patterns">+</button>';
   const el=$('#scenes');el.innerHTML=h;const cur=el.querySelector('.cur');if(cur&&cur.scrollIntoView)cur.scrollIntoView({block:'nearest',inline:'nearest'});
   const sc=scene(),tsTxt=sc.ts[0]+'/'+sc.ts[1];$('#scInfo').innerHTML=`Scene ${P.sc+1} · ${P.scenes.filter((_,i)=>sceneUsed(i)).length} in use`+(tsTxt!=='4/4'?` <span class="ts">${tsTxt}</span>`:'');
-  $('#song').textContent=P.songOn?'Song on':'Song off';$('#song').classList.toggle('on',P.songOn);$('#songEd').classList.toggle('on',songEdit);
-  $('#chainTxt').textContent=P.song.length?P.song.map(i=>i+1).join(' › '):(songEdit?'Tap scenes in play order':'No song yet')}
+  $('#song').textContent=P.songOn?'Song on':'Song off';$('#song').classList.toggle('on',P.songOn);$('#arrBtn').classList.toggle('on',!!S.arr);
+  $('#chainTxt').textContent=S.arr?'':P.song.length?P.song.map(i=>i+1).join(' › '):'No song yet'}
 function renderTabs(){$('#tabs').innerHTML=G.map((n,i)=>{const p=getPat(i);return`<button data-t="${i}" class="${i===S.tr?'cur':''}${p&&p.ev.length?' has':''}">${n}</button>`}).join('')+`<button id="view" class="${S.view==='pads'?'on':''}">${S.view==='pads'?'Hide pads':'Pads'}</button>`}
-function renderMarks(){renderScenes();renderTabs()}
+function renderMarks(){renderScenes();renderTabs();renderArr()}
 function renderPatBar(){const g=S.tr,n=scene().p[g],p=getPat(g);
   $('#pNum').textContent=n?`Pattern ${String(n).padStart(2,'0')}${p&&p.ev.length?'':' · empty'}`:'No pattern';
   $('#bars').textContent=(p?p.bars:1)+((p?p.bars:1)>1?' bars':' bar');$('#bMin').disabled=!p||p.bars<=1;$('#bPlus').disabled=p&&p.bars>=99;$('#bDbl').disabled=p&&p.bars>49;$('#pPrev').disabled=n<=0;$('#pNext').disabled=n>=99;
@@ -547,7 +604,7 @@ const fmtBpm=b=>String(Math.round(b*100)/100);
 const renderBpm=()=>{$('#bpm').value=fmtBpm(P.bpm)};
 function renderProjects(){$('#projSel').innerHTML=list.map(x=>`<option value="${esc(x.id)}"${x.id===P.id?' selected':''}>${esc(x.name)}</option>`).join('')}
 function renderAll(){renderConn();renderBpm();const pl=$('#play');pl.classList.toggle('on',playing);pl.textContent=playing?'■':'▶';renderRec();renderRecOpts();renderProjects();
-  $('#vel').value=S.vel;$('#nlen').value=S.nlen;$('#nlen').hidden=!roll();$('#clr').textContent=roll()?'Clear pad':'Clear';renderScenes();renderTabs();renderEditor();renderPads()}
+  $('#vel').value=S.vel;$('#nlen').value=S.nlen;$('#nlen').hidden=!roll();$('#clr').textContent=roll()?'Clear pad':'Clear';renderScenes();renderTabs();renderArr();renderEditor();renderPads()}
 
 $('#scenes').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;
   if(b.id==='scAdd'){
@@ -558,11 +615,137 @@ $('#scenes').addEventListener('click',e=>{const b=e.target.closest('button');if(
     if(i<0){P.scenes.push(ns);i=P.scenes.length-1}else P.scenes[i]=ns;
     if(playing)pendingSc=i;else{P.sc=i;S.page=0}msg(`Scene ${i+1}: copies of scene ${from+1}'s patterns, ready to vary.`);renderAll();save();return}
   const i=+b.dataset.i;
-  if(songEdit){if(P.song.length<99)P.song.push(i);renderScenes();save();return}
-  if(playing&&i!==P.sc){pendingSc=pendingSc===i?null:i;renderScenes()}else{P.sc=i;S.page=0;renderAll()}save()});
-$('#song').onclick=()=>{P.songOn=!P.songOn;renderScenes();save()};
-$('#songEd').onclick=()=>{songEdit=!songEdit;renderScenes()};
-$('#songClr').onclick=()=>{pushUndo();P.song=[];renderScenes();save()};
+  /* while playing, a tapped scene takes over at the end of the column. In Song mode it plays once, then the song carries on. */
+  if(playing&&(i!==P.sc||songMode())){pendingSc=pendingSc===i?null:i;renderScenes()}else{P.sc=i;S.page=0;renderAll()}save()});
+$('#song').onclick=()=>{P.songOn=!P.songOn;if(playing&&P.songOn){songPos=-1;nextPos=0;pendingPos=null}renderScenes();renderArr();save()};
+$('#arrBtn').onclick=()=>{S.arr=!S.arr;sel=null;renderScenes();renderArr();save();if(S.arr)followArr(true)};
+$('#songClr').onclick=()=>{if(!P.song.length)return;pushUndo();songApply([]);sel=null;afterSong()};
+
+/* ---------- song arrangement: a grid of song positions (columns) × groups A–D, a view over P.song and P.scenes ---------- */
+const arw=$('#arw'),ag=$('#ag'),brush=[0,0,0,0];let sel=null,arrPH=-1;
+const sameSc=(x,y)=>x.ts[0]===y.ts[0]&&x.ts[1]===y.ts[1]&&x.p.every((n,g)=>n===y.p[g]);
+const patCol=n=>`hsl(${Math.round(n*137.508)%360} 68% 62%)`;
+const items=()=>P.song.map((s,o)=>({o,s}));
+/* Replace the song with a new list of {o: old position or -1 for a copy, s: scene}. While playing, the transport follows the edit:
+   positions before songPos shift it, and if the playing position is gone the song continues with what now sits in its place. */
+function songApply(it){const n=it.length,find=o=>o<0?-1:it.findIndex(x=>x.o===o),before=o=>it.filter(x=>x.o>=0&&x.o<o).length,wrap=k=>n?k%n:0;
+  if(playing){
+    if(songPos>=0){const k=find(songPos);if(k>=0){songPos=k;nextPos=wrap(k+1)}else{nextPos=wrap(before(songPos));songPos=-1}}
+    else{const k=find(nextPos);nextPos=wrap(k>=0?k:before(nextPos))}
+    if(pendingPos!=null){const k=find(pendingPos);pendingPos=k>=0?k:null}
+    for(const q of queue)if(q.pos>=0)q.pos=find(q.pos);
+    if(arrPH>=0)arrPH=find(arrPH)}
+  P.song=it.map(x=>x.s)}
+function afterSong(){renderScenes();renderArr();save()}
+/* Change what group g plays at song position c, copy-on-write on scenes: reuse an identical scene, else edit the scene in place
+   if no other position uses it, else take the lowest free scene slot. Refuses (changing nothing) when all 99 slots are taken. */
+function setCell(c,g,n,pat){const si=P.song[c],os=P.scenes[si];if(!os)return false;
+  if(os.p[g]===n&&(!n||P.groups[g].pats[n]))return true;
+  const ns={p:os.p.slice(),ts:os.ts.slice()};ns.p[g]=n;
+  let k=P.scenes.findIndex(x=>sameSc(x,ns));
+  if(k<0&&P.song.every((x,i)=>i===c||x!==si)){k=si;os.p[g]=n}
+  if(k<0){k=P.scenes.findIndex((_,i)=>!sceneUsed(i));
+    if(k<0){if(P.scenes.length>=99){msg('All 99 scenes are in use, so this column cannot change. Nothing was changed.');return false}k=P.scenes.length;P.scenes.push(ns)}
+    else P.scenes[k]=ns}
+  if(n&&!P.groups[g].pats[n])P.groups[g].pats[n]=pat||{bars:1,ev:[],auto:[]};
+  P.song[c]=k;if(playing&&songPos===c)P.sc=k;
+  return true}
+function brushFor(c,g){if(brush[g])return brush[g];for(let i=c-1;i>=0;i--){const n=P.scenes[P.song[i]].p[g];if(n)return n}return 1}
+/* one undoable edit: keeps an undo step only if fn() changed something */
+function arrEdit(fn){const snap=JSON.stringify(P),r=fn();if(JSON.stringify(P)!==snap)keepUndo(snap);renderAll();save();return r}
+function colW(sc){const z=S.arrZoom;return z==='fit'?52:Math.max(z==='wide'?14:6,sceneLen(sc)/16*(z==='wide'?36:14))}
+function renderArr(){const box=$('#arr');box.hidden=!S.arr;if(!S.arr)return;const n=P.song.length;
+  if(sel&&(sel.a>=n||sel.b>=n))sel=n?{a:Math.min(sel.a,n-1),b:Math.min(sel.b,n-1)}:null;
+  const live=playing&&songMode()&&arrPH>=0?arrPH:-1;
+  let hh='<div class="ar"><div class="al"></div>',rows=G.map(x=>`<div class="ar"><div class="al">${x}</div>`),bars=0;
+  P.song.forEach((si,c)=>{const sc=P.scenes[si],L=sceneLen(sc),b=spb(sc),nb=L/b,w=colW(sc).toFixed(1),ts=sc.ts[0]+'/'+sc.ts[1];bars+=nb;
+    const st=(sel&&c>=sel.a&&c<=sel.b?' sel':'')+(c===live?' ph':'');
+    hh+=`<div class="ah${st}${c===pendingPos&&playing?' cue':''}" data-c="${c}" style="width:${w}px"><span><b>${c+1}</b>${ts!=='4/4'?`<span class="ts">${ts}</span>`:''}</span><small>S${si+1} · ${nb}b</small><i class="pg"></i></div>`;
+    for(let g=0;g<4;g++){const pn=sc.p[g],pt=pn?P.groups[g].pats[pn]:null;let tk='';
+      if(pt){const pl=pt.bars*b;for(let k=1;k*pl<L&&k<64;k++)tk+=`<i style="left:${(k*pl/L*100).toFixed(2)}%"></i>`}
+      rows[g]+=`<div class="ac${pn?pt?'':' miss':' e'}${st}" data-c="${c}" data-g="${g}" style="width:${w}px${pt?';background:'+patCol(pn):''}"${pn&&!pt?` title="Pattern ${pn} is missing"`:''}>${pn||'·'}${tk}</div>`}});
+  hh+=`<button class="ah add" id="arrAdd" aria-label="Add a position">+</button></div>`;
+  ag.className='ag'+(S.arrZoom==='narrow'?' nar':'');ag.innerHTML=hh+rows.map(r=>r+'</div>').join('');
+  $('#arrZoom').textContent={fit:'Fit',wide:'Bars wide',narrow:'Bars narrow'}[S.arrZoom];
+  $('#arrInfo').textContent=n?(sel?(sel.a===sel.b?`Position ${sel.a+1}`:`Positions ${sel.a+1}–${sel.b+1}`)+' selected':`${n} position${n>1?'s':''} · ${bars} bar${bars>1?'s':''}`)+(P.songOn?'':' · Song off'):'No song yet: tap + to add a position';
+  $('#selBar').hidden=!sel;$('#arrHint').hidden=!!sel;$('#songClr').disabled=!n;
+  if(sel){$('#selL').disabled=sel.a<=0;$('#selR').disabled=sel.b>=n-1}
+  arrPH=live}
+function followArr(force){if(!S.arr||(!force&&!S.follow)||arrPH<0)return;const el=ag.querySelector(`.ah[data-c="${arrPH}"]`);if(!el)return;
+  const x=el.offsetLeft-36,vis=arw.clientWidth-36;if(force||el.offsetLeft<arw.scrollLeft+36||el.offsetLeft+el.offsetWidth>arw.scrollLeft+arw.clientWidth)arw.scrollLeft=Math.max(0,x-Math.max(0,(vis-el.offsetWidth)/3))}
+/* playhead: highlight the playing column, show progress through it, mark a cued column */
+function showArrPH(pos,frac){if(!S.arr){arrPH=pos;return}
+  if(pos!==arrPH){ag.querySelectorAll('.ph').forEach(e=>e.classList.remove('ph'));ag.querySelectorAll('.ah .pg').forEach(e=>{e.style.width='0'});arrPH=pos;
+    if(pos>=0){ag.querySelectorAll(`[data-c="${pos}"]`).forEach(e=>e.classList.add('ph'));followArr()}
+    ag.querySelectorAll('.ah[data-c]').forEach(e=>e.classList.toggle('cue',playing&&+e.dataset.c===pendingPos))}
+  if(pos>=0&&frac!=null){const pg=ag.querySelector(`.ah[data-c="${pos}"] .pg`);if(pg)pg.style.width=Math.min(100,frac*100)+'%'}}
+function addCol(){if(P.song.length>=99){msg('A song holds up to 99 positions. Nothing was changed.');return}
+  arrEdit(()=>{const it=items();it.push({o:-1,s:P.song.length?P.song[P.song.length-1]:P.sc});songApply(it)});arw.scrollLeft=arw.scrollWidth}
+function openInEditor(c,g){const si=P.song[c];S.tr=g;
+  if(playing&&si!==P.sc){renderAll();save();msg(`Stop playback to edit position ${c+1} (scene ${si+1}).`);return}
+  P.sc=si;S.page=0;renderAll();save();const t=$('#tabs');if(t.scrollIntoView)t.scrollIntoView({block:'start',behavior:'smooth'})}
+/* gestures: tap paints or opens the picker, double-tap opens the editor, hold then drag fills a row or selects positions */
+let ap=null,lastTap=null,tapT=0;
+arw.addEventListener('pointerdown',e=>{if(e.button>0||ap)return;const t=e.target.closest('.ac[data-c],.ah[data-c]');if(!t)return;
+  ap={id:e.pointerId,x:e.clientX,y:e.clientY,c:+t.dataset.c,g:t.dataset.g!=null?+t.dataset.g:null,mode:'press'};
+  ap.timer=setTimeout(()=>{if(!ap||ap.mode!=='press')return;try{navigator.vibrate&&navigator.vibrate(15)}catch(_){}
+    try{arw.setPointerCapture(ap.id)}catch(_){}
+    if(ap.g==null){ap.mode='range';sel={a:ap.c,b:ap.c};renderArr()}
+    else{ap.mode='fill';ap.snap=JSON.stringify(P);ap.v=P.scenes[P.song[ap.c]].p[ap.g];if(ap.v)brush[ap.g]=ap.v;ap.done=new Set([ap.c])}},300)});
+arw.addEventListener('pointermove',e=>{if(!ap||e.pointerId!==ap.id)return;
+  if(ap.mode==='press'){if(Math.hypot(e.clientX-ap.x,e.clientY-ap.y)>8){clearTimeout(ap.timer);ap=null}return}
+  const el=document.elementFromPoint(e.clientX,e.clientY);if(!el||!el.closest)return;
+  if(ap.mode==='range'){const h=el.closest('.ah[data-c]');if(!h)return;const c=+h.dataset.c;sel={a:Math.min(ap.c,c),b:Math.max(ap.c,c)};renderArr();return}
+  if(ap.mode==='fill'){const cell=el.closest('.ac[data-c]');if(!cell||+cell.dataset.g!==ap.g)return;const c=+cell.dataset.c;let ch=false;
+    for(let i=Math.min(ap.c,c);i<=Math.max(ap.c,c);i++){if(ap.done.has(i))continue;ap.done.add(i);if(!setCell(i,ap.g,ap.v)){ap.mode='stop';break}ch=true}
+    if(ch)renderArr()}});
+/* after a hold, stop the browser from scrolling. The listener sits on the touched element too, because touch events keep going to it
+   even after a re-render takes it out of the grid (they would no longer reach arw). */
+const holdMove=e=>{if(ap&&ap.mode!=='press'&&e.cancelable)e.preventDefault()};
+arw.addEventListener('touchstart',e=>{const t=e.target;t.addEventListener('touchmove',holdMove,{passive:false});
+  const off=()=>{t.removeEventListener('touchmove',holdMove);t.removeEventListener('touchend',off);t.removeEventListener('touchcancel',off)};
+  t.addEventListener('touchend',off);t.addEventListener('touchcancel',off)},{passive:true});
+arw.addEventListener('touchmove',holdMove,{passive:false});
+arw.addEventListener('contextmenu',e=>e.preventDefault());
+function endGesture(e,cancel){if(!ap||e.pointerId!==ap.id)return;const a=ap;ap=null;clearTimeout(a.timer);
+  if(a.mode==='fill'||a.mode==='stop'){if(JSON.stringify(P)!==a.snap)keepUndo(a.snap);renderAll();save();return}
+  if(a.mode==='range'){renderArr();return}
+  if(cancel)return;
+  if(a.g==null){sel=sel&&sel.a===a.c&&sel.b===a.c?null:{a:a.c,b:a.c};renderArr();return}
+  const now=performance.now(),key=a.c+':'+a.g;
+  if(lastTap&&lastTap.key===key&&now-lastTap.t<320){clearTimeout(tapT);lastTap=null;openInEditor(a.c,a.g);return}
+  lastTap={key,t:now};const n=P.scenes[P.song[a.c]].p[a.g];
+  if(!n){const b=brushFor(a.c,a.g);if(arrEdit(()=>setCell(a.c,a.g,b)))brush[a.g]=b}
+  else{clearTimeout(tapT);tapT=setTimeout(()=>openPicker(a.c,a.g),320)}}
+arw.addEventListener('pointerup',e=>endGesture(e,false));arw.addEventListener('pointercancel',e=>endGesture(e,true));
+ag.addEventListener('click',e=>{if(e.target.closest('#arrAdd'))addCol()});
+$('#arrZoom').onclick=()=>{S.arrZoom={fit:'wide',wide:'narrow',narrow:'fit'}[S.arrZoom];renderArr();save();followArr(true)};
+$('#arrUndo').onclick=doUndo;
+$('#selX').onclick=()=>{sel=null;renderArr()};
+$('#selPlay').onclick=()=>{if(!sel)return;const a=sel.a;
+  if(!P.songOn){P.songOn=true;if(playing){songPos=-1;nextPos=a}}
+  if(playing){pendingPos=a;pendingSc=null;renderAll();msg(`Position ${a+1} plays when this column ends.`)}
+  else{renderScenes();play(0,a)}save()};
+$('#selDup').onclick=()=>{if(!sel)return;const{a,b}=sel,k=b-a+1;if(P.song.length+k>99){msg('A song holds up to 99 positions. Nothing was changed.');return}
+  arrEdit(()=>{const it=items();it.splice(b+1,0,...it.slice(a,b+1).map(x=>({o:-1,s:x.s})));songApply(it);sel={a:b+1,b:b+k}})};
+const moveSel=d=>{if(!sel)return;const{a,b}=sel;if(a+d<0||b+d>=P.song.length)return;
+  arrEdit(()=>{const it=items(),blk=it.splice(a,b-a+1);it.splice(a+d,0,...blk);songApply(it);sel={a:a+d,b:b+d}})};
+$('#selL').onclick=()=>moveSel(-1);$('#selR').onclick=()=>moveSel(1);
+$('#selDel').onclick=()=>{if(!sel)return;const{a,b}=sel;arrEdit(()=>{const it=items();it.splice(a,b-a+1);songApply(it);sel=null})};
+/* pattern picker for one cell */
+const pick=$('#pick');let pk=null;
+function openPicker(c,g){const sc=P.scenes[P.song[c]],cur=sc.p[g],pats=P.groups[g].pats,nums=Object.keys(pats).map(Number);if(cur&&!pats[cur])nums.push(cur);nums.sort((a,b)=>a-b);
+  pk={c,g};$('#pickT').textContent=`Group ${G[g]} · position ${c+1}`;
+  $('#pickL').innerHTML=nums.map(n=>{const p=pats[n];return`<button data-n="${n}" class="${n===cur?'cur':''}" style="box-shadow:inset 5px 0 0 ${p?patCol(n):'var(--mu)'}"><b>${String(n).padStart(2,'0')}${p&&p.ev.length?' •':''}</b><small>${p?p.bars+(p.bars>1?' bars':' bar'):'missing'}</small></button>`}).join('');
+  $('#pkCopy').disabled=!(cur&&pats[cur]);pick.hidden=false}
+function pickSet(n,pat){const{c,g}=pk;pick.hidden=true;if(arrEdit(()=>setCell(c,g,n,pat))&&n)brush[g]=n}
+$('#pickL').addEventListener('click',e=>{const b=e.target.closest('button[data-n]');if(b)pickSet(+b.dataset.n)});
+$('#pkNone').onclick=()=>pickSet(0);
+$('#pkNew').onclick=()=>{const n=freeNum(pk.g);if(!n){msg('Group '+G[pk.g]+' already has 99 patterns.');return}pickSet(n,{bars:1,ev:[],auto:[]})};
+$('#pkCopy').onclick=()=>{const{c,g}=pk,p=P.groups[g].pats[P.scenes[P.song[c]].p[g]],n=freeNum(g);if(!p)return;if(!n){msg('Group '+G[g]+' already has 99 patterns.');return}
+  pickSet(n,JSON.parse(JSON.stringify(p)));msg(`Copied to pattern ${String(n).padStart(2,'0')}.`)};
+$('#pkEdit').onclick=()=>{pick.hidden=true;openInEditor(pk.c,pk.g)};
+$('#pickX').onclick=()=>{pick.hidden=true};pick.addEventListener('click',e=>{if(e.target===pick)pick.hidden=true});
 $('#tabs').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;if(b.id==='view'){S.view=S.view==='pads'?'grid':'pads';renderTabs();renderPads();save();return}S.tr=+b.dataset.t;S.page=0;renderAll();save()});
 const setPatNum=n=>{scene().p[S.tr]=Math.max(0,Math.min(99,n));S.page=0;renderAll();save()};
 $('#pPrev').onclick=()=>{pushUndo();setPatNum(scene().p[S.tr]-1)};$('#pNext').onclick=()=>{pushUndo();setPatNum(scene().p[S.tr]+1)};
@@ -600,7 +783,7 @@ $('#vel').onchange=e=>{S.vel=+e.target.value;save()};
 $('#nlen').onchange=e=>{S.nlen=+e.target.value;save()};
 
 /* ---------- projects ---------- */
-function openProject(id){if(playing)stop(true);flush();const q=loadProject(id);if(!q){msg('That project could not be opened.');return}P=q;S.cur=P.id;S.page=0;undo.length=0;$('#undo').disabled=true;renderAll();saveNow()}
+function openProject(id){if(playing)stop(true);flush();const q=loadProject(id);if(!q){msg('That project could not be opened.');return}P=q;S.cur=P.id;S.page=0;undo.length=0;undoUI();sel=null;renderAll();saveNow()}
 function addProject(q,open){if(list.some(x=>x.id===q.id))q.id=uid();list.push({id:q.id,name:q.name});try{localStorage.setItem(pkey(q.id),JSON.stringify(q))}catch(e){msg('Browser storage is full; not every project was added.');return false}if(open)openProject(q.id);else saveNow();return true}
 $('#projSel').onchange=e=>openProject(e.target.value);
 $('#projBtn').onclick=()=>{openSheet();$('#projects').scrollIntoView()};
@@ -696,7 +879,7 @@ function frame(){const now=performance.now();
     curAbs=q.a;curT=q.t;
     if(q.sc!==edSc){S.page=0;renderMarks();renderEditor()}
     const gs=curStepFor(S.tr),z=zoomNow(),pg=Math.floor(gs/z);if(S.follow&&gs>=0&&pg!==S.page){S.page=pg;renderEditor()}
-    showPH(gs)}
+    showPH(gs);showArrPH(q.pos,(q.a+1)/q.len)}
   requestAnimationFrame(frame)}
 document.addEventListener('visibilitychange',()=>{if(document.hidden)flush();if(!document.hidden&&playing)lockWake(true);if(!playing)refreshTimer()});
 renderAll();requestAnimationFrame(frame);

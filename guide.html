@@ -36,7 +36,7 @@ html{scroll-behavior:smooth;scroll-padding-top:64px}
   <p>Ringside is a sequencer for the teenage engineering EP-133 K.O. II, organised the same way as the device. It plays the K.O. II over a USB cable, records what you play on it, keeps both in sync, and opens K.O. II backup files.</p>
 </div></header>
 <nav class="toc" aria-label="Sections">
-  <a href="#start">Get started</a><a href="#screen">The screen</a><a href="#beats">Making beats</a><a href="#rec">Recording</a><a href="#sync">Sync</a><a href="#songs">Projects, scenes, songs</a><a href="#import">Open K.O. II backups</a><a href="#backup">Backup</a><a href="#trouble">Troubleshooting</a><a href="#limits">Limits</a>
+  <a href="#start">Get started</a><a href="#screen">The screen</a><a href="#beats">Making beats</a><a href="#rec">Recording</a><a href="#sync">Sync</a><a href="#songs">Projects and scenes</a><a href="#song">Song</a><a href="#import">Open K.O. II backups</a><a href="#backup">Backup</a><a href="#trouble">Troubleshooting</a><a href="#limits">Limits</a>
 </nav>
 
 <style>
@@ -94,7 +94,7 @@ th{font-size:13px;color:var(--mu)}
 <ul>
   <li><b>Project menu</b> switches projects. <span class="b">Projects</span> opens Setup at the project tools.</li>
   <li><b>Scenes</b> are numbered the same as on the K.O. II, so scene 89 is scene 89 on both. Only scenes in use are shown. A dot means the scene has notes. <span class="b">+</span> makes a new scene (see <a href="#songs">Scenes</a>).</li>
-  <li><b>Song row:</b> chain scenes into a song.</li>
+  <li><b>Song row:</b> <span class="b">Song on</span> plays the song instead of looping one scene. <span class="b">Arrange</span> opens the song grid (see <a href="#song">Song</a>).</li>
   <li><span class="b">A</span> <span class="b">B</span> <span class="b">C</span> <span class="b">D</span> are the four groups. A dot means that group's pattern in this scene has notes. <span class="b">Pads</span> shows playable pads under the grid.</li>
   <li><b>Pattern bar:</b> <span class="b">◀ Pattern 01 ▶</span> chooses which of the group's 99 patterns this scene uses. <span class="b">− 2 bars +</span> sets its length (1 to 99). <span class="b">×2</span> doubles the length and copies the notes into the new half.</li>
   <li><span class="b">Piano roll</span> switches between the pad grid and a piano roll for one pad.</li>
@@ -170,7 +170,7 @@ th{font-size:13px;color:var(--mu)}
 </section>
 
 <section id="songs">
-<h2>Projects, scenes and songs</h2>
+<h2>Projects and scenes</h2>
 <h3>Projects</h3>
 <ul>
   <li>Switch projects with the menu above the scenes. Each project has its own tempo, swing, patterns, scenes and song.</li>
@@ -178,13 +178,51 @@ th{font-size:13px;color:var(--mu)}
 </ul>
 <h3>Scenes</h3>
 <ul>
-  <li>Tap a scene to switch to it. While playing, the scene you tap blinks and takes over when the current one finishes.</li>
+  <li>Tap a scene to switch to it. While playing, the scene you tap blinks and takes over when the current one finishes. With <span class="b">Song on</span>, it plays once, then the song carries on from the next position.</li>
   <li>A scene lasts as long as its longest pattern. Shorter patterns loop inside it.</li>
   <li><span class="b">+</span> works like the K.O. II's commit: the new scene gets fresh copies of the current scene's patterns, ready to vary without changing the original.</li>
   <li>To reuse a pattern in another scene, open that scene and choose the pattern number with <span class="b">◀ ▶</span>.</li>
 </ul>
-<h3>Songs</h3>
-<p>Tap <span class="b">Edit song</span>, then tap scenes in the order you want. Repeats are fine (1 1 2 3). Tap <span class="b">Edit song</span> again to finish, and turn on <span class="b">Song on</span>. Playback then runs through the list and loops. <span class="b">Clear</span> empties the list.</p>
+</section>
+
+<section id="song">
+<h2>Song</h2>
+<p>Tap <span class="b">Arrange</span> to open the song grid. Each column is one song position, and the rows are groups A–D. A cell shows the pattern that group plays at that position. Turn on <span class="b">Song on</span> to play the song: it runs left to right and loops.</p>
+<h3>Reading the grid</h3>
+<ul>
+  <li>The top of each column shows its position, then the scene it uses and its length in bars (<b>S3 · 2b</b>). A time signature other than 4/4 is shown too.</li>
+  <li>Each pattern number has its own colour. Lines inside a cell mark where a shorter pattern starts again, because it loops inside the longer column.</li>
+  <li>A striped cell points to a pattern that doesn't exist. It plays as silence.</li>
+  <li>A column with no patterns is one bar of silence.</li>
+  <li>Swipe sideways to scroll. <span class="b">Fit</span> changes the column widths: <span class="b">Fit</span> (all the same), <span class="b">Bars wide</span> and <span class="b">Bars narrow</span> (as wide as they are long).</li>
+</ul>
+<h3>Editing</h3>
+<ul>
+  <li><b>Tap an empty cell</b> to paint a pattern: the last one you used in that row, or the one to its left, or 1.</li>
+  <li><b>Tap a number</b> to choose a pattern for that cell. The list shows each pattern's length, and a dot if it has notes. <span class="b">New empty</span> makes a new pattern, <span class="b">Copy as new number</span> copies this one into the next free number, and <span class="b">None</span> empties the cell.</li>
+  <li><b>Hold a cell</b> until the phone buzzes, then drag along the row to fill it with that cell's pattern.</li>
+  <li><b>Double-tap a cell</b> to open that scene and group in the editor below. While playing, you can only edit the column that is playing.</li>
+  <li><span class="b">+</span> at the end adds a position that repeats the last one.</li>
+  <li><span class="b">Undo</span> above the grid works for all edits. A whole drag is one undo step.</li>
+</ul>
+<h3>Selecting positions</h3>
+<p>Tap a number on top to select that position. Hold one and drag to select several. Then:</p>
+<ul>
+  <li><span class="b">Play here</span> starts the song from there. While playing, the column blinks and the song jumps there when the current column ends.</li>
+  <li><span class="b">Duplicate</span> puts a copy right after the selection.</li>
+  <li><span class="b">◀</span> <span class="b">▶</span> move the selection one position.</li>
+  <li><span class="b">Delete</span> removes the positions. If you delete the one that's playing, it finishes, then the song carries on with what's now in its place.</li>
+  <li><span class="b">✕</span> clears the selection. <span class="b">Clear</span> empties the whole song.</li>
+</ul>
+<h3>How this maps to K.O. II scenes</h3>
+<p>The grid works on the same scenes and song as the K.O. II, so a song made here can go back to the device. Ringside keeps scene numbers tidy for you:</p>
+<ul>
+  <li>If another scene already has the same patterns, the position uses it.</li>
+  <li>If no other position uses the scene, it's changed in place and keeps its number.</li>
+  <li>Otherwise the position gets the lowest free scene number. If all 99 scenes are taken, nothing changes and Ringside tells you.</li>
+  <li>Scenes are never renumbered or deleted for you. A song can have up to 99 positions.</li>
+</ul>
+<div class="note">Ringside plays a column with no patterns as one bar of silence, and loops the song at the end. Both still need checking against the K.O. II.</div>
 </section>
 <section id="import">
 <h2>Open K.O. II backups</h2>

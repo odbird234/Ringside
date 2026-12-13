@@ -12,15 +12,20 @@ rules in `CLAUDE.md`, confirm it with the owner before starting.
 | v1.2 | User guide, README; optional clock while stopped (App leads) |
 | v2 | K.O. II layout (projects › groups › patterns 1–99 of 1–99 bars › scenes › song), 96 PPQN timing, per-pad piano roll and channels, sample names, opens `.pak`/`.ppak` backups (read-only), multiple projects, v1 migration |
 | v2.1 | Handout (`CLAUDE.md`, this roadmap, format notes) and repeatable test suite |
+| v2.2 | Arrangement view (phase 1): song grid of positions × groups, copy-on-write scenes, play from a position, cued jumps. Waiting for the owner's K.O. II check (see below) |
 
-Backups of earlier builds: branch `backup-v1`.
+Backups of earlier builds: branches `backup-v1`, `backup-v2.1`.
 
 ## Next phases
 
-### 1. Arrangement view: plan, then build
-- **Plan:** chat · Opus 5.5 · high
-- **Build:** Claude Code · Opus 5.5 · high (it changes playback, so add timing tests)
-- **Recommended design: a "position grid"** (the owner hasn't approved it yet):
+### 1. Arrangement view: built (branch `feature/arrangement`)
+- **Build:** Claude Code · Opus 5.5 · high
+- Still to check on the K.O. II: what an all-empty scene does in song mode
+  (Ringside: 1 bar of silence) and whether the song loops at the end
+  (Ringside: it loops).
+- Later: an explicit "Tidy scenes" action (scenes are never renumbered or
+  deleted automatically).
+- **Design as planned: a "position grid"**:
   - Columns are song positions (up to 99) and rows are groups A–D. Each column
     is as wide as its longest pattern, like K.O. II song mode.
   - Paint pattern numbers into group rows: drag to fill, tap to change. It
@@ -30,9 +35,10 @@ Backups of earlier builds: branch `backup-v1`.
     song. It warns before hitting 99 positions or 99 unique columns.
   - It gives up free-floating clips and mid-bar offsets, which the K.O. II
     can't represent.
-- Open questions: should song positions also be draggable as whole blocks
-  (copy or move sections)? Should there be zoom levels for long songs? What
-  do empty positions mean (silence or skip)?
+- Decided: sections are selected and duplicated or nudged with ◀ ▶; three
+  column widths (Fit, Bars wide, Bars narrow); an empty column is 1 bar of
+  silence, and skipping a position means deleting it; tapping a scene while
+  Song is on plays it once, then the song continues.
 
 ### 2. Effects: plan
 - **Plan:** chat · Opus 5.5 · high
@@ -46,6 +52,12 @@ Backups of earlier builds: branch `backup-v1`.
 - Candidates: time-signature editing per scene, deleting and reordering scenes,
   MIDI file export, wider desktop layout, syncing saves between devices, a
   sample browser from backup names, an undo history list.
+- Phone preview with real samples: point Ringside at a folder holding the backup's
+  sounds/ (File System Access folder picker on Chrome Android; webkitdirectory upload
+  as fallback). Read only samples used by the open project's pads (slot NNN → file).
+  Optional per-project offline cache in IndexedDB. Raw one-shots first; pad settings
+  (pitch, trim, envelope, play mode) later. Samples never leave the phone or enter the repo.
+  Plan: chat · Opus 5.5 · medium
 
 ### 4. Live read over USB (read-only)
 - **Build:** Claude Code · Opus 5.5 · xhigh (or Fable 5.2)
@@ -73,6 +85,9 @@ Backups of earlier builds: branch `backup-v1`.
 - **Scenes keep K.O. II slot numbers** (gaps allowed). The UI shows only
   scenes in use.
 - **Hidden notes past a pattern's end are kept**, as on the device.
+- **Song grid edits scenes copy-on-write**: reuse an identical scene, else
+  edit in place when only one position uses it, else take the lowest free
+  slot. Never renumber or delete scenes automatically.
 - **Backups add projects and never replace them.** v1 data is never deleted.
 - **Import is read-only.** Nothing is written to the device without explicit
   approval.

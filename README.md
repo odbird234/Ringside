@@ -8,6 +8,7 @@ A phone-first step sequencer and piano roll for the teenage engineering **EP-133
 ## What it does
 
 - Organised like the K.O. II: projects, groups A–D, up to 99 patterns per group (1–99 bars each), up to 99 scenes, and a song list
+- Song arrangement grid: song positions × groups, paint patterns, drag to fill, duplicate and move sections, play from any position
 - Exact timing at the K.O. II's 96 ticks per beat, with pitch, velocity and length on every note
 - Pad grid with sample names, plus a piano roll for any pad (per-pad MIDI channel for melodies)
 - Opens K.O. II backups (.pak / .ppak from the Sample Tool), read-only
