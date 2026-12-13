@@ -33,6 +33,7 @@ small,.mu{color:var(--mu);font-size:13px}
 .logo{font-size:24px;font-weight:800;letter-spacing:-.02em;margin-right:8px}
 .hd span{font-size:13px;color:#a9a69f}
 .top button,.top select{background:#2c2c2c;color:var(--dki)}
+.top a.btn{display:inline-flex;align-items:center;min-height:40px;padding:0 12px;border-radius:10px;background:#2c2c2c;color:var(--dki);text-decoration:none;font-weight:600}
 .top button.on{background:var(--ac);color:#fff}
 .tp{display:flex;gap:8px;align-items:center;margin-top:10px;flex-wrap:wrap}
 .big{width:56px;height:52px;font-size:20px;border-radius:14px}
@@ -59,6 +60,7 @@ small,.mu{color:var(--mu);font-size:13px}
     <button id="tap">Tap</button>
     <select id="len" aria-label="Pattern length"><option value="16">16 steps</option><option value="32">32 steps</option><option value="48">48 steps</option><option value="64">64 steps</option></select>
     <button id="gear">Setup</button>
+    <a class="btn" href="guide.html">Guide</a>
   </div>
   <div class="wrap tp rr">
     <select id="rmode" aria-label="Record start"><option value="hit">Rec starts on first hit</option><option value="count1">Rec after 1-bar count-in</option><option value="count2">Rec after 2-bar count-in</option><option value="now">Rec starts immediately</option></select>
@@ -176,6 +178,7 @@ small,.mu{color:var(--mu);font-size:13px}
   <div class="row"><button id="cpy">Copy all</button><button id="dl">Download</button><label style="margin:0"><input type="file" id="file" accept=".json,application/json" hidden><span class="mu" style="text-decoration:underline">Open file…</span></label></div>
   <textarea id="paste" placeholder="Or paste a backup here"></textarea>
   <div class="row"><button id="load">Load pasted backup</button></div>
+  <p><a href="guide.html">Open the full guide</a></p>
   <h3>On the K.O. II</h3>
   <ul>
     <li>SHIFT + ERASE opens system settings. Type 101 then ENTER to follow this app's clock (pick "App leads" above), or 102 to send its clock here (pick "Follow").</li>
@@ -424,7 +427,7 @@ $('#follow').onclick=()=>{S.follow=!S.follow;renderPages();save()};
 $('#view').onclick=()=>{S.view=S.view==='pads'?'grid':'pads';renderPages();renderPads();save()};
 $('#play').onclick=play;
 $('#rec').onclick=()=>{audio();
-  if(rec){rec=false;recLive=false;if(countLeft>0&&S.sync!=='ext')countLeft=0;flushRec();renderRec();msg('');return}
+  if(rec){rec=false;recLive=false;flushRec();renderRec();msg('');return}
   rec=true;recLive=false;pushUndo();
   if(playing){recLive=true;msg('Recording.')}
   else if(S.sync==='ext')msg('Armed: press play on the K.O. II.');

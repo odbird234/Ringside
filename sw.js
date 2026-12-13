@@ -1,6 +1,6 @@
 // Ringside offline cache. Bump V when files change so phones pick up the update.
-const V = 'ringside-v2';
-const FILES = ['./', 'index.html', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png'];
+const V = 'ringside-v3';
+const FILES = ['./', 'index.html', 'guide.html', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(V).then(c => c.addAll(FILES)).then(() => self.skipWaiting()));
