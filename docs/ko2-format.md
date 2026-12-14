@@ -26,7 +26,7 @@ always present.
 |---|---|
 | `settings` | tempo: float32 LE at bytes 4–7 |
 | `patterns/{a,b,c,d}NN` | notes of group A–D pattern NN (01–99) |
-| `pads/{a,b,c,d}/pNN` | pad record; bytes 1–2 = sample slot (u16 LE) → pad name |
+| `pads/{a,b,c,d}/pNN` | pad record: sample slot, trim, volume, pitch, play mode, root note (below) |
 | `scenes` | scene → pattern map, time signatures, song list |
 | `fx_settings` | master FX (not read yet) |
 
@@ -57,6 +57,31 @@ notes count from the bottom row:
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
 | Pad | 7 | 8 | 9 | 4 | 5 | 6 | 1 | 2 | 3 | . | 0 | ent |
 | Lane / note offset | 9 | 10 | 11 | 6 | 7 | 8 | 3 | 4 | 5 | 0 | 1 | 2 |
+
+### Pad record (27 bytes, firmware 2.0.5)
+
+Worked out from a real backup by comparing each pad with the settings JSON
+that the K.O. II writes into its sample's WAV (`LIST` chunk). Every field
+below matched on all 165 pads that had a sample.
+
+```text
+0        ?
+1–2      sample slot, u16 LE (0 = none)
+4–7      trim start, u32 LE, in frames of the WAV file (FFFFFFFF = whole sample)
+8–11     trim end, same units (FFFFFFFF = whole sample)
+12–15    tempo for time-stretch, float32 LE
+16       volume (100 = as recorded; seen 72–200)            = sound.amplitude
+17       pitch in semitones, signed (FE = -2)
+20       release (FF on drums)                              = envelope.release
+22       1 on some hi-hats (probably a choke group)
+23       play mode: 0 one-shot, 1 key, 2 legato              = sound.playmode
+24       root note (60 = C4)                                = sound.rootnote
+```
+
+A normal pad hit is recorded with the pad's **root note**, not 60. A pad with
+root 36 records note 36 for every plain hit. Ringside plays a note's pitch
+relative to its pad's root. Not used yet: 20 (release), 22, 12–15, and the
+sample's loop points (`loopstart`/`loopend` in the WAV JSON).
 
 ### Scenes (712 bytes)
 

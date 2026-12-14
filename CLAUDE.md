@@ -72,7 +72,8 @@ dependencies, so the app works offline once installed.
 1. Constants and helpers (`PPQ=96`, `TPS=24` ticks per 16th step, pad tables)
 2. **Data model**, cleaning/validation (`cleanProject`), demo, v1 migration (`fromV1`)
 3. Storage and startup
-4. Audio preview (phone-speaker sounds and metronome click)
+4. Audio preview (phone-speaker sounds and metronome click; `atT` maps MIDI time to
+   audio time; `playSample` voices for your own samples)
 5. MIDI out (`padNote`, `connect`, `ports`)
 6. **Transport**: worker timer, lookahead scheduler, `fire`, `adv`/`nextCol`, count-in, idle clock.
    In Song mode `songPos` is the playing position, `nextPos` the one after it, and
@@ -83,7 +84,8 @@ dependencies, so the app works offline once installed.
 10. Scenes, groups, patterns UI, and the song arrangement grid (`songApply`,
     `setCell` copy-on-write on scenes, gestures, pattern picker)
 11. Projects
-12. **K.O. II backup import**: ZIP reader, EP TAR reader, `parseProject`
+12. **K.O. II backup import**: ZIP reader (reads File slices, never the whole file),
+    EP TAR reader, `parseProject`; then your own samples: sound store, sources, `loadSounds`, `loadBuffers`
 13. Setup sheet and JSON backup
 14. Frame loop (playhead, follow, count-in messages)
 
@@ -91,13 +93,19 @@ dependencies, so the app works offline once installed.
 
 ```text
 project  {id, name, bpm, swing, groups[4], scenes[], sc, song[], songOn}
-group    {pats: {1..99: pattern}, ch[12] (per-pad MIDI channel, 0 = none), names[12]}
+group    {pats: {1..99: pattern}, ch[12] (per-pad MIDI channel, 0 = none), names[12],
+          slots[12] (K.O. II sound slot, 0 = none), snd[12] (sample key, '' = none), padRaw[12] (raw pad record, base64)}
 pattern  {bars 1..99, ev: [event], auto: [raw 8-byte fader records, kept but unplayed]}
-event    [tick from pattern start (96 PPQN), lane 0..11, pitch (60 = pad's own), velocity 1..127, length in ticks]
+event    [tick from pattern start (96 PPQN), lane 0..11, pitch (the note number; the pad's root = its own pitch), velocity 1..127, length in ticks]
 scene    {p: [pattern number per group A..D, 0 = none], ts: [numerator, denominator]}
 song     [scene index, ...]   (0-based; shown 1-based)
 ```
 
+- **Root note:** each pad's own pitch is its root note from the K.O. II pad record
+  (`padCfg`/`rootOf`, read from `padRaw`; 60 when there is none). A plain hit is
+  stored with the root. Phone pitch, the "pitched" mark, new steps and the piano
+  roll marker all go by the root. Pad trim, volume, pitch and play mode come from
+  `padCfg` too.
 - **Lane** = the pad's MIDI note offset: `.`=0, `0`=1, `ent`=2, pads 1–9 = 3–11.
   Group note = `36 + group*12 + lane`. The screen order is in `PHYS`.
 - Scenes keep **K.O. II slot numbers**. They can have gaps (for example
@@ -115,6 +123,8 @@ song     [scene index, ...]   (0-based; shown 1-based)
 
 - `localStorage['ringside.v2']` = `{S (device/UI settings), list:[{id,name}]}`
 - `localStorage['ringside.v2.p.<id>']` = one project
+- IndexedDB `ringside.sounds`, store `wav`: key `NNN|name|bytes` → `{slot, name, bytes, added}`.
+  Only samples that pads use; shared across projects; never in JSON backups.
 - `localStorage['ringside.v1']` = the old format, **never deleted** (rollback
   safety). It is migrated once into a project called "My beats".
 - JSON backups (`{app:'ringside', v:2, projects:[...]}`) **add** projects and

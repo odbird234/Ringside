@@ -12,6 +12,7 @@ A phone-first step sequencer and piano roll for the teenage engineering **EP-133
 - Exact timing at the K.O. II's 96 ticks per beat, with pitch, velocity and length on every note
 - Pad grid with sample names, plus a piano roll for any pad (per-pad MIDI channel for melodies)
 - Opens K.O. II backups (.pak / .ppak from the Sample Tool), read-only
+- Plays your own K.O. II samples on the phone (from a backup or a folder) with their pad settings (root note, trim, volume, pitch, play mode), kept offline on the device
 - Live pads and keyboard for playing the K.O. II from your phone
 - Recording from the K.O. II or the app: first-hit start, count-in, overdub/replace, metronome
 - Clock sync either way (app leads, or follows the K.O. II)
