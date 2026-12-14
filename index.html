@@ -402,7 +402,7 @@ function click(t,acc){const a=ac;if(!a||a.state!=='running')return;const T=atT(t
 const PADDEF={root:60,mode:0,vol:100,tune:0,st:0,en:-1},cfgCache=new Map();
 function padCfg(g,l){const raw=P.groups[g].padRaw[l];if(!raw)return PADDEF;let c=cfgCache.get(raw);
   if(!c){c=PADDEF;try{const s=atob(raw),b=i=>s.charCodeAt(i),u32=i=>(b(i)|b(i+1)<<8|b(i+2)<<16|b(i+3)<<24)>>>0;
-    if(s.length>=27){const st=u32(4),en=u32(8);c={root:b(24)<128?b(24):60,mode:b(23)<3?b(23):0,vol:b(16),tune:b(17)<128?b(17):b(17)-256,st:st===0xFFFFFFFF?0:st,en:en===0xFFFFFFFF?-1:en}}}catch(e){}
+    if(s.length>=27){const st=u32(4),en=u32(8);c={root:b(24)<128?b(24):60,mode:b(23)<3?b(23):0,vol:b(16),tune:b(17)<128?b(17):b(17)-256,st:st===0xFFFFFFFF?0:st,en:en===0xFFFFFFFF||en===0?-1:en}}}catch(e){}
     cfgCache.set(raw,c)}
   return c}
 const rootOf=(g,l)=>padCfg(g,l).root;
