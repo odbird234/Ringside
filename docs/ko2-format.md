@@ -4,6 +4,8 @@ Ringside's importer is built from the community documentation at
 [kmorrill/ep-series-sysex](https://github.com/kmorrill/ep-series-sysex)
 (MIT licensed, verified on OS 2.5.1). It was checked against a real backup
 from **firmware 2.0.5**: all 40 patterns matched an independent decode.
+Import and sample loading were also checked against a backup from
+**firmware 2.6.1** (`meta.json` `device_version` "2.6.1") and work unchanged.
 For anything not covered here, read that repo's `docs/`.
 
 ## Container
@@ -24,7 +26,7 @@ always present.
 
 | Member | Used for |
 |---|---|
-| `settings` | tempo: float32 LE at bytes 4–7 |
+| `settings` | 222 bytes; tempo: float32 LE at bytes 4–7. Empty project slots may have no `settings` or `scenes` member |
 | `patterns/{a,b,c,d}NN` | notes of group A–D pattern NN (01–99) |
 | `pads/{a,b,c,d}/pNN` | pad record: sample slot, trim, volume, pitch, play mode, root note (below) |
 | `scenes` | scene → pattern map, time signatures, song list |
@@ -58,17 +60,22 @@ notes count from the bottom row:
 | Pad | 7 | 8 | 9 | 4 | 5 | 6 | 1 | 2 | 3 | . | 0 | ent |
 | Lane / note offset | 9 | 10 | 11 | 6 | 7 | 8 | 3 | 4 | 5 | 0 | 1 | 2 |
 
-### Pad record (27 bytes, firmware 2.0.5)
+### Pad record (27 bytes, firmware 2.0.5 and 2.6.1)
 
-Worked out from a real backup by comparing each pad with the settings JSON
-that the K.O. II writes into its sample's WAV (`LIST` chunk). Every field
-below matched on all 165 pads that had a sample.
+Worked out from real backups by comparing each pad with the settings JSON
+that the K.O. II writes into its sample's WAV (`LIST` chunk). That JSON uses
+flat dotted keys (`sound.amplitude`, `sound.playmode`, `sound.rootnote`,
+`envelope.release`, `sample.start`, …) and holds the **sample's defaults**.
+On 2.0.5 the fields below matched it on all 165 pads that had a sample; on
+2.6.1 a pad can differ from it. **The pad record is authoritative.**
 
 ```text
 0        ?
 1–2      sample slot, u16 LE (0 = none)
-4–7      trim start, u32 LE, in frames of the WAV file (FFFFFFFF = whole sample)
-8–11     trim end, same units (FFFFFFFF = whole sample)
+4–7      trim start, u32 LE, in frames of the WAV file
+8–11     trim end, same units. 2.0.5: FFFFFFFF = whole sample (start and end).
+         2.6.1: start 0 and end = the WAV's frame count, never FFFFFFFF;
+         empty pads are 0/0. Ringside treats an end of 0 as the whole sample.
 12–15    tempo for time-stretch, float32 LE
 16       volume (100 = as recorded; seen 72–200)            = sound.amplitude
 17       pitch in semitones, signed (FE = -2)

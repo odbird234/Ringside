@@ -578,6 +578,7 @@ async def test_sounds_playback(b, url):
         for x in smp:
             assert abs((x["when"] - w0) * 1000 - t_midi[x["pad"]]) < 1, f"sample in time with MIDI: {x} {t_midi}"
         assert abs(smp[2]["rate"] - 2 ** (7 / 12)) < 1e-4 and smp[0]["rate"] == 1, "pitched note (+7) plays the sample faster"
+        assert smp[0]["off"] == 0 and abs(smp[0]["dur"] - 2343 / 46875) < 1e-4, f"2.6.1 pad (start 0, end = frame count) plays the whole sample: {smp[0]}"
         assert smp[1]["rate"] == 1, "a pad with root note 36 plays its recorded note 36 at the sample's own pitch"
         assert any(n == 37 for _, n, _ in on), "pads without samples still play (built-in sound)"
 
@@ -608,6 +609,27 @@ async def test_sounds_retrigger_and_voice_cap(b, url):
         assert stolen == list(range(24)), f"48 hits at once: the 24 oldest voices are stolen: {stolen}"
         re = [x for x in smp if x["pad"] == 47]
         assert len(re) == 2 and any(c["pad"] == 47 and abs(c["when"] - (re[1]["when"] + .006)) < 1e-6 for c in cut), "a new hit cuts the same pad's last voice"
+
+
+async def test_sounds_whole_sample_forms(b, url):
+    """firmware 2.6.1 writes start 0 / end = frame count, 2.0.5 writes FFFFFFFF; an end of 0 is treated as the whole sample, never silence"""
+    sys.path.insert(0, str(ROOT / "tests")); import make_fixture
+    rec = lambda **k: base64.b64encode(make_fixture.pad_record(1, **k)).decode()
+    raw = [rec(start=0, end=23437), rec(start=0xFFFFFFFF, end=0xFFFFFFFF), rec(start=0, end=0)] + [""] * 9
+    A = {"pats": {"1": {"bars": 1, "ev": []}}, "ch": [0] * 12, "names": [""] * 12,
+         "slots": [1] * 3 + [0] * 9, "snd": [""] * 12, "padRaw": raw}
+    proj = {"name": "Forms", "bpm": 120, "swing": 0, "groups": [A, {}, {}, {}], "scenes": [{"p": [1, 0, 0, 0], "ts": [4, 4]}], "sc": 0, "song": [], "songOn": False}
+    tmp = Path(subprocess.run(["mktemp", "-d"], capture_output=True, text=True).stdout.strip())
+    (tmp / "001 test kick.wav").write_bytes(make_fixture.wav(16, secs=0.5))   # 23437 frames
+    async with App(b, url, seeded(proj) + SAMPLE_SPY) as a:
+        await a.pg.click("#gear"); await a.pg.click("#sndLoad"); await a.pg.set_input_files("#sndDir", str(tmp)); await a.pg.wait_for_timeout(800)
+        await a.pg.click("#shx"); await a.connect()
+        await a.pg.click("#play"); await a.pg.click("#play")
+        await a.pg.evaluate("__smp.length=0;const t=performance.now()+150;for(let l=0;l<3;l++)padNote(0,l,60,100,t+l*5,100)")
+        smp = await a.pg.evaluate("__smp")
+        assert len(smp) == 3, smp
+        for x in smp:
+            assert x["off"] == 0 and x["dur"] > 0.49, f"pad {x['pad']}: the whole sample plays, not silence: {x}"
 
 
 async def test_sounds_pad_settings(b, url):

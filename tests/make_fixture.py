@@ -81,7 +81,9 @@ def build():
     # pad records: bytes 1-2 = sound slot. Group A p10 ('.') = slot 1, p07 (pad 1) = slot 2, p01 (pad 7, pitched note) = slot 2,
     # p08 (pad 8) = slot 4 (empty file), p12 (ent) = slot 5 (no file); group B p07 (pad 1) = slot 2. Group A p07 has root note 36.
     for name, slot in (("a/p10", 1), ("a/p07", 2), ("a/p01", 2), ("a/p08", 4), ("a/p12", 5), ("b/p07", 2)):
-        members.append(tar_member("pads/" + name, pad_record(slot, root=36 if name == "a/p07" else 60)))
+        # a/p10 is written the way firmware 2.6.1 does: start 0, end = the sample's frame count (2.0.5 writes FFFFFFFF for both)
+        extra = dict(start=0, end=int(46875 * 0.05)) if name == "a/p10" else {}
+        members.append(tar_member("pads/" + name, pad_record(slot, root=36 if name == "a/p07" else 60, **extra)))
     # scenes: 7-byte header, 99 x 6-byte chunks, 111-byte trailer
     sc = bytearray([0, 0, 0, 0, 0, 4, 4])
     for k in range(99):
