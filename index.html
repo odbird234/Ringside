@@ -162,6 +162,7 @@ small,.mu{color:var(--mu);font-size:13px}
 .ed.named .lb{align-items:flex-start}
 .ed .lb i{font-style:normal;font-weight:500;font-size:10px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--ink)}
 .ed .lb.hit{background:var(--ac);color:#fff}.ed .lb.hit i{color:#fff}
+.ed .lb.smp>span::after,.pad.smp>span::after{content:"";display:inline-block;width:5px;height:5px;border-radius:50%;background:var(--ac);margin-left:3px;vertical-align:middle}
 .ed.keys{gap:1px 2px}
 .ed.keys .c{height:22px;border-radius:2px}
 .ed.keys .c.kb{background:var(--c1)}
@@ -185,6 +186,8 @@ small,.mu{color:var(--mu);font-size:13px}
 .pads.keys .pad{height:54px;font-size:12px;padding:0}
 .pad.bk{background:var(--dk);color:var(--dki);border-color:var(--dk)}
 .pad.hit{background:var(--ac);color:#fff;border-color:var(--ac)}
+.pad.hit.smp>span::after{background:#fff}
+#sndSrc[hidden]{display:none}
 .oct{grid-column:1/-1;display:flex;gap:8px;align-items:center;justify-content:space-between}
 .tools select{height:40px;border-radius:10px;border:0;background:var(--c0);padding:0 8px;font-size:16px}
 </style>
@@ -248,6 +251,10 @@ button.warn{background:#e3262b;color:#fff}
   <label><span>Keep sending clock while stopped, so the K.O. II always shows this tempo (App leads)</span><input type="checkbox" id="idle"></label>
   <label><span>Auto-arm recording when the K.O. II starts (Follow mode)</span><input type="checkbox" id="auto"></label>
   <label><span>Preview sounds on this phone</span><input type="checkbox" id="snd"></label>
+  <p class="mu" id="sndInfo"></p>
+  <div class="row"><button id="sndLoad">Load sounds…</button><button id="sndForget">Forget</button></div>
+  <div class="row" id="sndSrc" hidden><button id="sndPakBtn">From backup file</button><button id="sndDirBtn">From folder</button></div>
+  <input type="file" id="sndPak" hidden><input type="file" id="sndDir" webkitdirectory multiple hidden>
   <h3>Backup</h3>
   <p class="mu">Saves every project. Loading a backup adds its projects next to yours.</p>
   <div class="row"><button id="cpy">Copy all</button><button id="dl">Download</button><label class="filebtn"><input type="file" id="file" accept=".json,application/json" hidden>Open file…</label></div>
@@ -290,7 +297,9 @@ const msg=t=>{$('#msg').textContent=t};
    event = [tick (96 PPQN, from pattern start), lane 0–11, pitch (60 = pad's own pitch), velocity, length in ticks] */
 const KEY='ringside.v2',OLD='ringside.v1',pkey=id=>KEY+'.p.'+id;
 const uid=()=>'p'+Date.now().toString(36)+Math.random().toString(36).slice(2,6);
-const newGroup=()=>({pats:{},ch:Array(12).fill(0),names:Array(12).fill('')});
+/* slots = K.O. II sound slot per lane (0 = none); snd = key of that pad's sample in the phone's sound store ('' = none);
+   padRaw = the backup's raw pad record (base64), kept for later pad settings */
+const newGroup=()=>({pats:{},ch:Array(12).fill(0),names:Array(12).fill(''),slots:Array(12).fill(0),snd:Array(12).fill(''),padRaw:Array(12).fill('')});
 const newProject=name=>({id:uid(),name,bpm:120,swing:0,groups:[0,1,2,3].map(newGroup),scenes:[{p:[1,1,1,1],ts:[4,4]}],sc:0,song:[],songOn:false});
 function cleanProject(j){
   const q=newProject(String(j&&j.name||'Project').slice(0,60));if(j&&typeof j.id==='string'&&/^[\w-]{1,40}$/.test(j.id))q.id=j.id;
@@ -302,7 +311,10 @@ function cleanProject(j){
         ev:(Array.isArray(p.ev)?p.ev:[]).filter(Array.isArray).slice(0,8000).map(e=>[ci(e[0],0,65535,0),ci(e[1],0,11,0),ci(e[2],0,127,60),ci(e[3],1,127,100),ci(e[4],1,65535,TPS)]),
         auto:(Array.isArray(p.auto)?p.auto:[]).filter(Array.isArray).slice(0,8000).map(a=>a.slice(0,8).map(x=>ci(x,0,255,0)))}}
     gg.ch=Array.from({length:12},(_,i)=>ci(jg.ch&&jg.ch[i]||0,0,16,0));
-    gg.names=Array.from({length:12},(_,i)=>String(jg.names&&jg.names[i]||'').slice(0,40))}
+    gg.names=Array.from({length:12},(_,i)=>String(jg.names&&jg.names[i]||'').slice(0,40));
+    gg.slots=Array.from({length:12},(_,i)=>ci(jg.slots&&jg.slots[i]||0,0,999,0));
+    gg.snd=Array.from({length:12},(_,i)=>{const k=jg.snd&&jg.snd[i];return typeof k==='string'&&k.length<=160?k:''});
+    gg.padRaw=Array.from({length:12},(_,i)=>{const r=jg.padRaw&&jg.padRaw[i];return typeof r==='string'&&r.length<=700&&/^[A-Za-z0-9+/=]*$/.test(r)?r:''})}
   if(j&&Array.isArray(j.scenes)&&j.scenes.length)q.scenes=j.scenes.slice(0,99).map(s=>({p:[0,1,2,3].map(g=>ci(s&&s.p&&s.p[g]||0,0,99,0)),ts:[ci(s&&s.ts&&s.ts[0],1,16,4),ci(s&&s.ts&&s.ts[1],1,16,4)]}));
   q.sc=ci(j&&j.sc,0,q.scenes.length-1,0);
   q.song=(j&&Array.isArray(j.song)?j.song:[]).slice(0,99).map(x=>ci(x,0,q.scenes.length-1,0));q.songOn=!!(j&&j.songOn);
@@ -359,29 +371,49 @@ const undo=[];
 const undoUI=()=>{$('#undo').disabled=$('#arrUndo').disabled=!undo.length};
 const keepUndo=snap=>{undo.push(snap);if(undo.length>40)undo.shift();undoUI()};
 const pushUndo=()=>keepUndo(JSON.stringify(P));
-function doUndo(){const u=undo.pop();if(u){P=cleanProject(JSON.parse(u));renderAll();save()}undoUI()}
+function doUndo(){const u=undo.pop();if(u){P=cleanProject(JSON.parse(u));renderAll();save();loadBuffers()}undoUI()}
 
 /* audio preview */
 let ac=null,nb=null;
-function audio(){if(!ac){try{ac=new (window.AudioContext||window.webkitAudioContext)();const n=ac.sampleRate*.5|0;nb=ac.createBuffer(1,n,ac.sampleRate);const d=nb.getChannelData(0);for(let i=0;i<n;i++)d[i]=Math.random()*2-1}catch(e){return}}if(ac.state==='suspended')ac.resume().catch(()=>{})}
+function actx(){if(!ac){try{ac=new (window.AudioContext||window.webkitAudioContext)();const n=ac.sampleRate*.5|0;nb=ac.createBuffer(1,n,ac.sampleRate);const d=nb.getChannelData(0);for(let i=0;i<n;i++)d[i]=Math.random()*2-1}catch(e){ac=null}}return ac}
+function audio(){const a=actx();if(a&&a.state==='suspended')a.resume().catch(()=>{})}
+/* audio-clock time at which something scheduled for performance.now() time t is heard. getOutputTimestamp pairs the two clocks
+   steadily (currentTime moves in ~10 ms jumps), so phone sounds line up with the MIDI timestamps. Never in the past. */
+function atT(t){const a=ac;let T=a.currentTime+(t-performance.now())/1000;
+  try{const o=a.getOutputTimestamp&&a.getOutputTimestamp();if(o&&o.performanceTime>0&&o.contextTime>0)T=o.contextTime+(t-o.performanceTime)/1000}catch(e){}
+  return Math.max(a.currentTime,T)}
 const env=(g,a,T,d)=>{g.gain.setValueAtTime(a,T);g.gain.exponentialRampToValueAtTime(.001,T+d)};
-function prev(drumLane,n,v,t,dur){const a=ac;if(!a||a.state!=='running')return;const T=a.currentTime+Math.max(0,(t-performance.now())/1000),g=a.createGain(),amp=.45*v/127;g.connect(a.destination);
+function prev(drumLane,n,v,t,dur){const a=ac;if(!a||a.state!=='running')return;const T=atT(t),g=a.createGain(),amp=.45*v/127;g.connect(a.destination);
   if(drumLane!=null){const k=KIND[drumLane];
     if(k===0){const o=a.createOscillator();o.frequency.setValueAtTime(150,T);o.frequency.exponentialRampToValueAtTime(42,T+.14);env(g,amp*1.5,T,.3);o.connect(g);o.start(T);o.stop(T+.32)}
     else{const s=a.createBufferSource(),f=a.createBiquadFilter();s.buffer=nb;f.type=k===1?'bandpass':'highpass';f.frequency.value=k===1?1800:k===2?7000:3500;s.connect(f);f.connect(g);const d=k===1?.18:k===2?.05:.28;env(g,amp,T,d);s.start(T);s.stop(T+d+.02);
       if(k===1){const o=a.createOscillator(),g2=a.createGain();o.frequency.value=190;env(g2,amp*.6,T,.08);o.connect(g2);g2.connect(a.destination);o.start(T);o.stop(T+.1)}}
   }else{const o=a.createOscillator(),d=Math.max(.05,Math.min(dur/1000,2));o.type='triangle';o.frequency.value=440*2**((n-69)/12);
     g.gain.setValueAtTime(0,T);g.gain.linearRampToValueAtTime(amp*.7,T+.005);g.gain.setValueAtTime(amp*.7,T+Math.max(.01,d-.03));g.gain.linearRampToValueAtTime(0,T+d);o.connect(g);o.start(T);o.stop(T+d+.02)}}
-function click(t,acc){const a=ac;if(!a||a.state!=='running')return;const T=a.currentTime+Math.max(0,(t-performance.now())/1000),o=a.createOscillator(),g=a.createGain();
+function click(t,acc){const a=ac;if(!a||a.state!=='running')return;const T=atT(t),o=a.createOscillator(),g=a.createGain();
   o.type='square';o.frequency.value=acc?1760:1180;g.gain.setValueAtTime(acc?.22:.13,T);g.gain.exponentialRampToValueAtTime(.001,T+.045);o.connect(g);g.connect(a.destination);o.start(T);o.stop(T+.05)}
+
+/* real samples: one-shot, a new hit on the same pad cuts its previous voice (5 ms fade), at most 24 voices (the oldest is stolen) */
+const bufs=new Map(),voices=[];
+const hasSmp=(g,l)=>bufs.has(P.groups[g].snd[l]);
+function cutVoice(vo,T){try{const t0=Math.max(T,vo.T),gg=vo.gn.gain;gg.setValueAtTime(gg.value,t0);gg.linearRampToValueAtTime(0,t0+.005);vo.src.stop(t0+.006)}catch(e){}}
+function playSample(g,lane,buf,n,v,t){const a=ac,T=atT(t),k=g*12+lane,src=a.createBufferSource(),gn=a.createGain();
+  src.buffer=buf;src.playbackRate.value=Math.max(1/16,Math.min(16,2**((n-60)/12)));gn.gain.value=.8*v/127;src.connect(gn);gn.connect(a.destination);src.ringPad=k;
+  for(let i=voices.length-1;i>=0;i--)if(voices[i].k===k)cutVoice(voices.splice(i,1)[0],T);
+  while(voices.length>=24)cutVoice(voices.shift(),T);
+  const vo={k,src,gn,T};voices.push(vo);src.onended=()=>{const i=voices.indexOf(vo);if(i>=0)voices.splice(i,1)};src.start(T)}
+function stopVoices(){if(ac)for(const vo of voices.splice(0))cutVoice(vo,ac.currentTime)}
+/* phone preview of one pad hit: its own sample when loaded, otherwise the built-in sound (synthLane picks a drum sound, null = tone) */
+function preview(g,lane,n,v,t,dur,synthLane){if(!S.sound)return;const b=bufs.get(P.groups[g].snd[lane]);
+  if(b&&ac&&ac.state==='running')playSample(g,lane,b,n,v,t);else prev(synthLane,n,v,t,dur)}
 
 /* midi */
 let acc=null,out=null,inp=null;
 const send=(d,t)=>{if(out)try{t?out.send(d,t):out.send(d)}catch(e){}};
 /* one pad note: a pitched note goes out on the pad's own channel if it has one; otherwise the pad's group note on the pads channel */
 function padNote(g,lane,n,v,t,dur){const ch=P.groups[g].ch[lane];
-  if(ch){send([0x90|(ch-1),n,v],t);send([0x80|(ch-1),n,0],t+dur);if(S.sound)prev(n===60&&g===0?lane:null,n,v,t,dur)}
-  else{const m=36+g*12+lane;send([0x90|(S.drumCh-1),m,v],t);send([0x80|(S.drumCh-1),m,0],t+dur);if(S.sound)prev(g===0||n===60?lane:null,n,v,t,dur)}}
+  if(ch){send([0x90|(ch-1),n,v],t);send([0x80|(ch-1),n,0],t+dur);preview(g,lane,n,v,t,dur,n===60&&g===0?lane:null)}
+  else{const m=36+g*12+lane;send([0x90|(S.drumCh-1),m,v],t);send([0x80|(S.drumCh-1),m,0],t+dur);preview(g,lane,n,v,t,dur,g===0||n===60?lane:null)}}
 function audition(g,lane,n=60,steps=1){audio();if(!playing)padNote(g,lane,n,S.vel,performance.now(),steps*sd())}
 async function connect(){
   if(!navigator.requestMIDIAccess){msg('This browser has no Web MIDI. Open the page in Chrome on Android or a computer.');return}
@@ -437,7 +469,7 @@ function begin(start=0){playing=true;abs=0;queue=[];ticks=0;pendingPos=null;song
 function stop(sendStop){
   playing=false;if(sendStop&&S.sync==='out')send([0xFC]);
   const now=performance.now(),chs=new Set([S.drumCh]);P.groups.forEach(g=>g.ch.forEach(c=>{if(c)chs.add(c)}));
-  for(const ch of chs){send([0xB0|(ch-1),123,0]);send([0xB0|(ch-1),123,0],now+150)}
+  for(const ch of chs){send([0xB0|(ch-1),123,0]);send([0xB0|(ch-1),123,0],now+150)}stopVoices();
   flushRec();rec=false;recLive=false;countLeft=0;queue=[];curAbs=-1;pendingSc=null;pendingPos=null;songPos=-1;showPH(-1);showArrPH(-1);renderAll();save();lockWake(false);refreshTimer();
 }
 function tick(){if(!playing){idleTick();return}if(S.sync==='ext')return;const now=performance.now();
@@ -513,7 +545,7 @@ function renderEditor(){
   const names=P.groups[g].names,named=names.some(Boolean);
   ed.className='ed '+(roll()?'keys':'drum')+(named&&!roll()?' named':'');ed.style.setProperty('--z',z);ed.style.setProperty('--lw',named&&!roll()?'5.6em':'2.8em');edw.classList.toggle('ks',roll());
   if(!roll()){const idx=stepIndex(p,s0,z);
-    for(const l of PHYS){h+=`<div class="lb" data-l="${l}"><span>${LN[l]}</span>${names[l]?`<i>${esc(names[l])}</i>`:''}</div>`;
+    for(const l of PHYS){h+=`<div class="lb${hasSmp(g,l)?' smp':''}" data-l="${l}"><span>${LN[l]}</span>${names[l]?`<i>${esc(names[l])}</i>`:''}</div>`;
       for(let i=0;i<z;i++){const s=s0+i;h+=s<L?`<div class="${cellCls(idx.get(l*1000+s),s)}" data-l="${l}" data-s="${s}"></div>`:'<div class="c x"></div>'}}}
   else{const lane=curPad(),cov=new Map();
     if(p)for(const e of p.ev){if(e[1]!==lane)continue;const a=Math.floor(e[0]/TPS),b=Math.floor((e[0]+Math.max(1,e[4])-1)/TPS);for(let s=Math.max(a,s0);s<=Math.min(b,s0+z-1,L-1);s++)cov.set(e[2]*1000+s,s===a?2:1)}
@@ -563,7 +595,7 @@ edw.addEventListener('scroll',()=>{if(roll()){S.rollScroll[S.tr+':'+curPad()]=ed
 /* ---------- pads ---------- */
 const held=new Map(),padsEl=$('#pads');let warned=false;
 function renderPads(){padsEl.hidden=S.view!=='pads';if(padsEl.hidden)return;let h='';const g=S.tr,names=P.groups[g].names;
-  if(!roll()){padsEl.className='pads drum';for(const l of PHYS)h+=`<button class="pad" data-l="${l}"><span>${LN[l]}</span>${names[l]?`<i>${esc(names[l])}</i>`:''}</button>`}
+  if(!roll()){padsEl.className='pads drum';for(const l of PHYS)h+=`<button class="pad${hasSmp(g,l)?' smp':''}" data-l="${l}"><span>${LN[l]}</span>${names[l]?`<i>${esc(names[l])}</i>`:''}</button>`}
   else{padsEl.className='pads keys';const b=12*(S.kOct+1);h=`<div class="oct"><button id="om">Oct −</button><span>Pad ${LN[curPad()]} · ${nname(b)} – ${nname(b+23)}</span><button id="op">Oct +</button></div>`;
     for(let i=0;i<24;i++){const n=b+i;h+=`<button class="pad${isBlack(n)?' bk':''}" data-n="${n}">${nname(n)}</button>`}}
   padsEl.innerHTML=h}
@@ -571,7 +603,7 @@ padsEl.addEventListener('pointerdown',e=>{const b=e.target.closest('.pad');if(!b
   const g=S.tr,lane=b.dataset.l!=null?+b.dataset.l:curPad(),n=b.dataset.n!=null?+b.dataset.n:60,ch=P.groups[g].ch[lane],t=performance.now();
   const mch=ch||S.drumCh,mn=ch?n:36+g*12+lane;
   if(roll()&&!ch&&!warned){warned=true;msg('Pad '+LN[lane]+' has no MIDI channel yet, so it plays at its own pitch. Set one in the menu above the grid.')}
-  send([0x90|(mch-1),mn,S.vel]);if(S.sound)prev(roll()?null:lane,n,S.vel,t,roll()?600:300);held.set(e.pointerId,{mch,mn,b,key:'pad'+e.pointerId});b.classList.add('hit');
+  send([0x90|(mch-1),mn,S.vel]);preview(g,lane,n,S.vel,t,roll()?600:300,roll()?null:lane);held.set(e.pointerId,{mch,mn,b,key:'pad'+e.pointerId});b.classList.add('hit');
   handleIn({g,lane,n},S.vel,'pad'+e.pointerId);
   try{b.setPointerCapture(e.pointerId)}catch(_){}});
 const padUp=e=>{const h=held.get(e.pointerId);if(!h)return;held.delete(e.pointerId);send([0x80|(h.mch-1),h.mn,0]);h.b.classList.remove('hit');noteOff(h.key)};
@@ -783,7 +815,7 @@ $('#vel').onchange=e=>{S.vel=+e.target.value;save()};
 $('#nlen').onchange=e=>{S.nlen=+e.target.value;save()};
 
 /* ---------- projects ---------- */
-function openProject(id){if(playing)stop(true);flush();const q=loadProject(id);if(!q){msg('That project could not be opened.');return}P=q;S.cur=P.id;S.page=0;undo.length=0;undoUI();sel=null;renderAll();saveNow()}
+function openProject(id){if(playing)stop(true);flush();const q=loadProject(id);if(!q){msg('That project could not be opened.');return}P=q;S.cur=P.id;S.page=0;undo.length=0;undoUI();sel=null;stopVoices();renderAll();saveNow();loadBuffers()}
 function addProject(q,open){if(list.some(x=>x.id===q.id))q.id=uid();list.push({id:q.id,name:q.name});try{localStorage.setItem(pkey(q.id),JSON.stringify(q))}catch(e){msg('Browser storage is full; not every project was added.');return false}if(open)openProject(q.id);else saveNow();return true}
 $('#projSel').onchange=e=>openProject(e.target.value);
 $('#projBtn').onclick=()=>{openSheet();$('#projects').scrollIntoView()};
@@ -792,20 +824,25 @@ $('#pNew').onclick=()=>{const q=newProject('Project '+(list.length+1));addProjec
 $('#pDupl').onclick=()=>{flush();const q=cleanProject(JSON.parse(JSON.stringify(P)));q.id=uid();q.name=(P.name+' copy').slice(0,60);addProject(q,true);openSheet()};
 let delArm=0;$('#pDel').onclick=()=>{const b=$('#pDel');if(Date.now()-delArm>3000){delArm=Date.now();b.textContent='Tap again to delete';b.classList.add('warn');setTimeout(()=>{b.textContent='Delete';b.classList.remove('warn')},3000);return}
   delArm=0;b.textContent='Delete';b.classList.remove('warn');if(playing)stop(true);try{localStorage.removeItem(pkey(P.id))}catch(e){}
-  list=list.filter(x=>x.id!==P.id);if(!list.length){const q=demo();list.push({id:q.id,name:q.name});localStorage.setItem(pkey(q.id),JSON.stringify(q))}P=null;openProject(list[0].id);openSheet();msg('Project deleted.')};
+  list=list.filter(x=>x.id!==P.id);if(!list.length){const q=demo();list.push({id:q.id,name:q.name});localStorage.setItem(pkey(q.id),JSON.stringify(q))}P=null;openProject(list[0].id);openSheet();msg('Project deleted.');gcSounds()};
 
 /* ---------- K.O. II backup (.pak / .ppak): a ZIP of EP TAR projects. Read-only. ---------- */
 const td=new TextDecoder();
-async function readZip(buf){const u8=new Uint8Array(buf),dv=new DataView(buf);let eo=-1;
-  for(let i=u8.length-22;i>=Math.max(0,u8.length-65558);i--)if(dv.getUint32(i,true)===0x06054b50){eo=i;break}
+/* Works on a File/Blob and reads only what it needs (the directory at the end, then single entries), so a 60 MB device backup is never loaded whole. */
+async function readZip(blob){const size=blob.size,rd=async(a,b)=>new Uint8Array(await blob.slice(a,b).arrayBuffer());
+  const tl=Math.min(size,65558),tail=await rd(size-tl,size),tv=new DataView(tail.buffer);let eo=-1;
+  for(let i=tail.length-22;i>=0;i--)if(tv.getUint32(i,true)===0x06054b50){eo=i;break}
   if(eo<0)throw new Error('This is not a K.O. II backup (no ZIP directory found).');
-  const cnt=dv.getUint16(eo+10,true),ents=[];let o=dv.getUint32(eo+16,true);
-  for(let k=0;k<cnt&&o+46<=u8.length;k++){if(dv.getUint32(o,true)!==0x02014b50)break;const nl=dv.getUint16(o+28,true),xl=dv.getUint16(o+30,true),cl=dv.getUint16(o+32,true);
-    ents.push({name:td.decode(u8.subarray(o+46,o+46+nl)).replace(/^\/+/,''),meth:dv.getUint16(o+10,true),cs:dv.getUint32(o+20,true),us:dv.getUint32(o+24,true),lo:dv.getUint32(o+42,true)});o+=46+nl+xl+cl}
-  const get=async e=>{if(e.lo+30>u8.length||dv.getUint32(e.lo,true)!==0x04034b50)throw new Error('Damaged backup file.');const st=e.lo+30+dv.getUint16(e.lo+26,true)+dv.getUint16(e.lo+28,true),raw=u8.subarray(st,st+e.cs);
-    if(e.meth===0)return raw.slice();if(e.meth!==8)throw new Error('Unsupported compression in backup.');
+  const cnt=tv.getUint16(eo+10,true),cs=tv.getUint32(eo+12,true),co=tv.getUint32(eo+16,true);
+  if(co+cs>size)throw new Error('Damaged backup file.');
+  const cd=await rd(co,co+cs),dv=new DataView(cd.buffer),ents=[];let o=0;
+  for(let k=0;k<cnt&&o+46<=cd.length;k++){if(dv.getUint32(o,true)!==0x02014b50)break;const nl=dv.getUint16(o+28,true),xl=dv.getUint16(o+30,true),cl=dv.getUint16(o+32,true);
+    ents.push({name:td.decode(cd.subarray(o+46,o+46+nl)).replace(/^\/+/,''),meth:dv.getUint16(o+10,true),cs:dv.getUint32(o+20,true),us:dv.getUint32(o+24,true),lo:dv.getUint32(o+42,true)});o+=46+nl+xl+cl}
+  const get=async e=>{const h=await rd(e.lo,e.lo+30),hv=new DataView(h.buffer);if(h.length<30||hv.getUint32(0,true)!==0x04034b50)throw new Error('Damaged backup file.');
+    const st=e.lo+30+hv.getUint16(26,true)+hv.getUint16(28,true);
+    if(e.meth===0)return rd(st,st+e.cs);if(e.meth!==8)throw new Error('Unsupported compression in backup.');
     if(typeof DecompressionStream==='undefined')throw new Error('This browser cannot unpack backups; use an up-to-date Chrome.');
-    return new Uint8Array(await new Response(new Blob([raw]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer())};
+    return new Uint8Array(await new Response(blob.slice(st,st+e.cs).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer())};
   return{ents,get}}
 function tarMembers(u8){const out={};let i=0;
   while(i+512<=u8.length){const h=u8.subarray(i,i+512);if(!h[0])break;const name=td.decode(h.subarray(0,100)).split('\0')[0].replace(/^\.?\/+/,'');
@@ -821,16 +858,17 @@ function parseProject(u8,num,sounds){const m=tarMembers(u8),q=newProject('K.O. I
         else auto.push(Array.from(v.subarray(o,o+8)))}
       q.groups[g].pats[n]={bars:Math.max(1,Math.min(99,v[1]||1)),ev,auto};pc++;ec+=ev.length;continue}
     r=/^pads\/([abcd])\/p(\d{2})$/.exec(k);
-    if(r&&v.length>=3){const g='abcd'.indexOf(r[1]),a=+r[2]-1;if(a<0||a>11)continue;const slot=v[1]|(v[2]<<8);if(slot&&sounds[slot])q.groups[g].names[A2L[a]]=sounds[slot]}}
+    if(r&&v.length>=3){const g='abcd'.indexOf(r[1]),a=+r[2]-1;if(a<0||a>11)continue;const slot=v[1]|(v[2]<<8),l=A2L[a],gr=q.groups[g];
+      gr.slots[l]=slot<=999?slot:0;gr.padRaw[l]=btoa(String.fromCharCode(...v.subarray(0,512)));if(slot&&sounds[slot])gr.names[l]=sounds[slot]}}
   const sc=m.scenes,tr=7+99*6;
   if(sc&&sc.length>=tr+12){let N=0;for(let k=0;k<99;k++){const o=7+k*6;if(sc[o]||sc[o+1]||sc[o+2]||sc[o+3])N=Math.max(N,k+1)}N=Math.max(1,Math.min(99,N));
     q.scenes=[];for(let k=0;k<N;k++){const o=7+k*6;q.scenes.push({p:[0,1,2,3].map(g=>sc[o+g]<=99?sc[o+g]:0),ts:[ci(sc[o+4]||4,1,16,4),ci(sc[o+5]||4,1,16,4)]})}
     const sl=Math.min(99,sc[tr+11]||0);q.song=[];for(let k=0;k<sl&&tr+12+k<sc.length;k++){const s=sc[tr+12+k];if(s>=1&&s<=N)q.song.push(s-1)}}
   else q.scenes=[{p:[0,1,2,3].map(g=>{const ks=Object.keys(q.groups[g].pats).map(Number).sort((a,b)=>a-b);return ks[0]||0}),ts:[4,4]}];
   return{q,num,pc,ec,scenes:q.scenes.filter(x=>x.p.some(Boolean)).length||1}}
-let found=[];
+let found=[],foundZip=null;
 $('#pakFile').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;const box=$('#impList');box.textContent='Reading '+f.name+'…';
-  try{const z=await readZip(await f.arrayBuffer()),sounds={};
+  try{const z=await readZip(f),sounds={};
     for(const en of z.ents){const m=/^sounds\/(\d{1,3})\s+(.+)\.\w+$/i.exec(en.name);if(m)sounds[+m[1]]=m[2].slice(0,40)}
     let meta={};const me=z.ents.find(x=>x.name==='meta.json');if(me){try{meta=JSON.parse(td.decode(await z.get(me)))}catch(_){}}
     found=[];for(const en of z.ents){const m=/^projects\/P(\d{1,2})\.tar$/i.exec(en.name);if(!m||en.us>16e6)continue;found.push(parseProject(await z.get(en),+m[1],sounds))}
@@ -838,15 +876,100 @@ $('#pakFile').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(
     const day=(typeof meta.generated_at==='string'?meta.generated_at:new Date().toISOString()).slice(0,10);found.forEach(x=>{x.q.name=`K.O. II P${x.num} · ${day}`});
     box.innerHTML=`<p class="mu">${esc(meta.device_name||'K.O. II')} backup${meta.device_version?' · firmware '+esc(meta.device_version):''}. Pick projects to add:</p>`+
       found.map((x,i)=>`<label><input type="checkbox" data-i="${i}"${x.ec?' checked':''}><span><b>Project ${x.num}</b> · ${fmtBpm(x.q.bpm)} BPM<span class="mu">${x.scenes} scene${x.scenes>1?'s':''} · ${x.pc} pattern${x.pc!==1?'s':''} · ${x.ec} notes</span></span></label>`).join('')+
-      '<div class="row"><button id="impGo" class="on">Add selected projects</button></div>'}
+      (zipSounds(z).length?`<label><input type="checkbox" id="impSnd" checked><span>Also load these projects' sounds, to hear them on this phone</span></label>`:'<p class="mu">This backup has no sounds in it.</p>')+
+      '<div class="row"><button id="impGo" class="on">Add selected projects</button></div>';foundZip=z}
   catch(err){box.textContent=err&&err.message?err.message:'Could not read that file.'}};
-$('#impList').addEventListener('click',e=>{if(e.target.id!=='impGo')return;const pick=[...document.querySelectorAll('#impList input:checked')].map(x=>found[+x.dataset.i]).filter(Boolean);
-  if(!pick.length){msg('Pick at least one project.');return}let first=null;for(const x of pick){const q=x.q;if(addProject(q,false)&&!first)first=q.id}
-  $('#impList').textContent='';found=[];if(first){openProject(first);msg(`Added ${pick.length} project${pick.length>1?'s':''} from the K.O. II backup.`)}sheet.hidden=true});
+$('#impList').addEventListener('click',async e=>{if(e.target.id!=='impGo')return;const pick=[...document.querySelectorAll('#impList input[data-i]:checked')].map(x=>found[+x.dataset.i]).filter(Boolean);
+  if(!pick.length){msg('Pick at least one project.');return}const box=$('#impList'),z=foundZip,withSnd=$('#impSnd')&&$('#impSnd').checked;e.target.disabled=true;
+  let note='';if(withSnd&&z){box.insertAdjacentHTML('beforeend','<p class="mu">Loading sounds…</p>');note=' '+sndSummary(await loadSounds(pick.map(x=>x.q),zipSounds(z)),pick.length>1)}
+  let first=null;for(const x of pick){const q=x.q;if(addProject(q,false)&&!first)first=q.id}
+  box.textContent='';found=[];foundZip=null;if(first){openProject(first);msg(`Added ${pick.length} project${pick.length>1?'s':''} from the K.O. II backup.`+note)}sheet.hidden=true});
+
+/* ---------- your own samples: sound store (IndexedDB), sources (backup file or folder), loading ---------- */
+/* store 'wav' in DB ringside.sounds: key 'NNN|name|bytes' -> {slot,name,bytes (the original file),added}. Keyed by content, so a sample is
+   stored once across projects and a re-recorded slot becomes a new entry. If IndexedDB fails, sounds are kept in memory for this session. */
+let dbp=null,memOnly=false,persisted=false,sndBusy=false,sndNote='',bufGen=0;const mem=new Map();
+const sndKey=(slot,name,size)=>String(slot).padStart(3,'0')+'|'+name+'|'+size;
+const keySize=k=>+k.slice(k.lastIndexOf('|')+1)||0;
+function db(){if(!dbp)dbp=new Promise((res,rej)=>{try{const r=indexedDB.open('ringside.sounds',1);r.onupgradeneeded=()=>r.result.createObjectStore('wav');r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)}catch(e){rej(e)}});return dbp}
+const idb=(mode,fn)=>db().then(d=>new Promise((res,rej)=>{const t=d.transaction('wav',mode),r=fn(t.objectStore('wav'));t.oncomplete=()=>res(r&&r.result);t.onerror=t.onabort=()=>rej(t.error)}));
+const toMem=()=>{if(!memOnly){memOnly=true;msg("This browser can't store sounds, so they're kept only until you close the app.")}};
+async function soundPut(k,v){if(!memOnly)try{await idb('readwrite',st=>st.put(v,k));
+    if(!persisted){persisted=true;try{navigator.storage&&navigator.storage.persist&&navigator.storage.persist().catch(()=>{})}catch(e){}}return}catch(e){toMem()}mem.set(k,v)}
+async function soundGet(k){if(mem.has(k))return mem.get(k);if(memOnly)return null;try{return await idb('readonly',st=>st.get(k))}catch(e){return null}}
+async function soundKeys(){let ks=[];if(!memOnly)try{ks=await idb('readonly',st=>st.getAllKeys())||[]}catch(e){}return ks.concat([...mem.keys()])}
+async function soundDel(k){mem.delete(k);if(!memOnly)try{await idb('readwrite',st=>st.delete(k))}catch(e){}}
+/* decode a sample; if the browser's decoder refuses it, try our own WAV reader (PCM 8/16/24/32-bit, float 32, any channels, skips unknown chunks) */
+async function decode(ab){if(!ab||!ab.byteLength)return null;const a=actx();if(!a)return null;
+  try{return await a.decodeAudioData(ab.slice(0))}catch(e){}try{return parseWav(ab)}catch(e){return null}}
+function parseWav(ab){const dv=new DataView(ab),n=ab.byteLength;if(n<12||dv.getUint32(0)!==0x52494646||dv.getUint32(8)!==0x57415645)return null;
+  let o=12,f=null,data=null;
+  while(o+8<=n){const id=dv.getUint32(o),sz=dv.getUint32(o+4,true),b=o+8;
+    if(id===0x666d7420&&sz>=16&&b+16<=n){f={tag:dv.getUint16(b,true),ch:dv.getUint16(b+2,true),rate:dv.getUint32(b+4,true),bits:dv.getUint16(b+14,true)};if(f.tag===0xFFFE&&sz>=26&&b+26<=n)f.tag=dv.getUint16(b+24,true)}
+    else if(id===0x64617461)data=[b,Math.min(sz,n-b)];
+    o=b+sz+(sz&1)}
+  if(!f||!data||!f.ch||f.ch>8||!((f.tag===1&&[8,16,24,32].includes(f.bits))||(f.tag===3&&f.bits===32)))return null;
+  const by=f.bits/8,fr=Math.floor(data[1]/(by*f.ch));if(!fr)return null;
+  const buf=actx().createBuffer(f.ch,fr,Math.max(3000,Math.min(768000,f.rate)));
+  for(let c=0;c<f.ch;c++){const d=buf.getChannelData(c);for(let i=0;i<fr;i++){const q=data[0]+(i*f.ch+c)*by;
+    d[i]=f.tag===3?dv.getFloat32(q,true):f.bits===8?(dv.getUint8(q)-128)/128:f.bits===16?dv.getInt16(q,true)/32768:f.bits===24?(dv.getUint8(q)|dv.getUint8(q+1)<<8|dv.getInt8(q+2)<<16)/8388608:dv.getInt32(q,true)/2147483648}}
+  return buf}
+/* a source is a list of candidate files {slot,name,size,file,read()}: only files a pad needs are ever read */
+const SRE=/^(\d{1,3})\s+(.+)\.wav$/i;
+function zipSounds(z){const out=[];for(const en of z.ents){const m=/^sounds\/([^/]+)$/i.exec(en.name),r=m&&SRE.exec(m[1]);if(r&&+r[1])out.push({slot:+r[1],name:r[2],size:en.us,file:m[1],read:async()=>(await z.get(en)).slice().buffer})}return out}
+function listSounds(files){const all=[];for(const f of files){const parts=(f.webkitRelativePath||f.name).split('/'),nm=parts[parts.length-1],r=SRE.exec(nm);if(r&&+r[1])all.push({parts,c:{slot:+r[1],name:r[2],size:f.size,file:nm,read:()=>f.arrayBuffer()}})}
+  const inSounds=all.filter(x=>x.parts.length>=2&&/^sounds$/i.test(x.parts[x.parts.length-2]));
+  return(inSounds.length?inSounds:all.filter(x=>x.parts.length<=2)).map(x=>x.c)}
+async function dirSounds(d){let base=d;for await(const [n,h] of d.entries())if(h.kind==='directory'&&/^sounds$/i.test(n)){base=h;break}
+  const out=[];for await(const [n,h] of base.entries()){const r=h.kind==='file'&&SRE.exec(n);if(!r||!+r[1])continue;const f=await h.getFile();out.push({slot:+r[1],name:r[2],size:f.size,file:n,read:()=>f.arrayBuffer()})}
+  return out}
+/* give each pad of these projects its sample: by slot, or for projects saved without slots, by a pad name that matches exactly one file
+   (names are cut to 40 characters). Decodable files are stored; the rest keep the built-in sound. */
+async function loadSounds(qs,cands){cands=cands.slice().sort((a,b)=>a.file<b.file?-1:a.file>b.file?1:0);const bySlot=new Map(),dupes=new Set();
+  for(const c of cands){if(bySlot.has(c.slot))dupes.add(c.slot);else bySlot.set(c.slot,c)}
+  const uniq=[...bySlot.values()],done=new Map(),bad=new Set();let miss=0,pads=0;sndBusy=true;renderSnd();
+  for(const q of qs)for(const gr of q.groups)for(let l=0;l<12;l++){let c=null;
+    if(gr.slots[l]){c=bySlot.get(gr.slots[l]);if(!c){miss++;continue}}
+    else if(gr.names[l]){const m=uniq.filter(x=>x.name.slice(0,40)===gr.names[l]);if(m.length!==1)continue;c=m[0]}
+    else continue;
+    if(!done.has(c)){let k=null;try{const ab=await c.read(),b=await decode(ab);if(b){k=sndKey(c.slot,c.name,c.size);await soundPut(k,{slot:c.slot,name:c.name,bytes:ab,added:Date.now()});bufs.set(k,b)}}catch(e){}done.set(c,k)}
+    const k=done.get(c);if(k){gr.snd[l]=k;pads++}else bad.add(c.file)}
+  sndBusy=false;return{n:[...done.values()].filter(Boolean).length,pads,miss,bad:[...bad],dupes:[...dupes],none:!cands.length}}
+function sndSummary(r,many){if(r.none)return 'No sounds were found there.';
+  let t=r.n?`Loaded ${r.n} sound${r.n>1?'s':''} for ${many?'these projects':'this project'}.`:'No sounds matched these pads.';
+  if(r.miss)t+=` ${r.miss} pad${r.miss>1?'s use sounds that weren’t':' uses a sound that wasn’t'} in there.`;
+  if(r.dupes.length)t+=` More than one file claims slot ${r.dupes.join(', ')}; using the first by name.`;
+  sndNote=r.bad.length?'Could not read: '+r.bad.join(', ')+'.':'';if(sndNote)t+=' '+sndNote;return t}
+/* decode only the open project's samples; results for a project that's no longer open are dropped */
+async function loadBuffers(){const gen=++bufGen,need=new Set();P.groups.forEach(g=>g.snd.forEach(k=>{if(k)need.add(k)}));
+  for(const k of [...bufs.keys()])if(!need.has(k))bufs.delete(k);
+  if([...need].some(k=>!bufs.has(k))){sndBusy=true;renderSnd()}
+  for(const k of need){if(bufs.has(k))continue;const rec=await soundGet(k);if(gen!==bufGen)return;const b=rec&&await decode(rec.bytes);if(gen!==bufGen)return;if(b)bufs.set(k,b)}
+  sndBusy=false;renderEditor();renderPads();renderSnd()}
+/* delete stored samples that no project uses any more */
+async function gcSounds(){const used=new Set();for(const x of list){const q=x.id===P.id?P:loadProject(x.id);if(q)q.groups.forEach(g=>g.snd.forEach(k=>{if(k)used.add(k)}))}
+  for(const k of await soundKeys())if(!used.has(k))await soundDel(k)}
+function renderSnd(){const el=$('#sndInfo');if(!el)return;let pads=0,ld=0;const keys=new Set();
+  P.groups.forEach(g=>{for(let l=0;l<12;l++){if(g.slots[l]||g.names[l]||g.snd[l])pads++;if(g.snd[l]){keys.add(g.snd[l]);if(bufs.has(g.snd[l]))ld++}}});
+  let b=0;keys.forEach(k=>{b+=keySize(k)});
+  const sz=b<1048576?Math.max(1,Math.round(b/1024))+' KB':(b/1048576).toFixed(1)+' MB';
+  el.textContent=(sndBusy?'Loading sounds… ':'')+(keys.size?`Sounds: ${ld} of ${pads} pads loaded · ${sz}.`:pads?`Sounds: none loaded for these ${pads} pads.`:'Sounds: none yet.')+
+    (memOnly&&keys.size?' Kept only until you close the app.':'')+(sndNote?' '+sndNote:'');
+  $('#sndForget').disabled=!keys.size}
+async function fromSource(cands){$('#sndSrc').hidden=true;sndNote='';const t=sndSummary(await loadSounds([P],cands),false);save();await loadBuffers();msg(t)}
+$('#sndLoad').onclick=()=>{$('#sndSrc').hidden=!$('#sndSrc').hidden};
+$('#sndPakBtn').onclick=()=>$('#sndPak').click();
+$('#sndPak').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;
+  try{await fromSource(zipSounds(await readZip(f)))}catch(err){msg(err&&err.message?err.message:'Could not read that file.')}};
+$('#sndDirBtn').onclick=async()=>{if(window.showDirectoryPicker){let d=null;try{d=await window.showDirectoryPicker({id:'ko2sounds'})}catch(e){if(e&&e.name==='AbortError')return}
+    if(d){try{await fromSource(await dirSounds(d))}catch(e){msg('Could not read that folder.')}return}}
+  const inp=$('#sndDir');if(!('webkitdirectory' in inp)){msg("This browser can't open folders; pick the backup file instead.");return}inp.click()};
+$('#sndDir').onchange=async e=>{const fs=[...e.target.files];e.target.value='';if(fs.length)await fromSource(listSounds(fs))};
+$('#sndForget').onclick=async()=>{pushUndo();P.groups.forEach(g=>g.snd.fill(''));sndNote='';stopVoices();save();flush();await gcSounds();await loadBuffers();msg('Forgot this project’s sounds. Pads play the built-in sounds again.')};
 
 /* ---------- setup sheet ---------- */
 const sheet=$('#sheet');
-function openSheet(){$('#pname').value=P.name;$('#chD').value=S.drumCh;$('#sync').value=S.sync;$('#swing').value=P.swing;$('#swv').textContent=P.swing+'%';$('#snd').checked=S.sound;$('#auto').checked=S.autoArm;$('#idle').checked=S.idleClock;sheet.hidden=false}
+function openSheet(){$('#pname').value=P.name;$('#chD').value=S.drumCh;$('#sync').value=S.sync;$('#swing').value=P.swing;$('#swv').textContent=P.swing+'%';$('#snd').checked=S.sound;renderSnd();$('#auto').checked=S.autoArm;$('#idle').checked=S.idleClock;sheet.hidden=false}
 $('#auto').onchange=e=>{S.autoArm=e.target.checked;save()};
 $('#gear').onclick=openSheet;$('#shx').onclick=()=>{sheet.hidden=true};sheet.addEventListener('click',e=>{if(e.target===sheet)sheet.hidden=true});
 $('#conn').onclick=()=>{if(acc&&out)openSheet();else connect()};
@@ -857,7 +980,7 @@ $('#chD').onchange=e=>{S.drumCh=ci(e.target.value,1,16,1);e.target.value=S.drumC
 $('#sync').onchange=e=>{if(playing)stop(true);S.sync=e.target.value;tickTimes=[];save();refreshTimer()};
 $('#idle').onchange=e=>{S.idleClock=e.target.checked;save();refreshTimer()};
 $('#swing').oninput=e=>{P.swing=+e.target.value;$('#swv').textContent=P.swing+'%';save()};
-$('#snd').onchange=e=>{S.sound=e.target.checked;if(S.sound)audio();save()};
+$('#snd').onchange=e=>{S.sound=e.target.checked;if(S.sound)audio();else stopVoices();save()};
 const dump=()=>{flush();return JSON.stringify({app:'ringside',v:2,projects:list.map(x=>x.id===P.id?P:loadProject(x.id)).filter(Boolean)})};
 $('#cpy').onclick=async()=>{const d=dump();try{await navigator.clipboard.writeText(d);msg('Backup of all projects copied. Paste it somewhere safe.')}catch(e){$('#paste').value=d;msg('Copy was blocked, so the backup is in the box below: select and copy it.')}};
 $('#dl').onclick=()=>{try{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([dump()],{type:'application/json'}));a.download='ringside-backup.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)}catch(e){msg('Download is blocked here. Use Copy all instead.')}};
@@ -882,7 +1005,7 @@ function frame(){const now=performance.now();
     showPH(gs);showArrPH(q.pos,(q.a+1)/q.len)}
   requestAnimationFrame(frame)}
 document.addEventListener('visibilitychange',()=>{if(document.hidden)flush();if(!document.hidden&&playing)lockWake(true);if(!playing)refreshTimer()});
-renderAll();requestAnimationFrame(frame);
+renderAll();requestAnimationFrame(frame);loadBuffers();
 msg(startNote);
 try{navigator.permissions&&navigator.permissions.query({name:'midi'}).then(r=>{if(r.state==='granted')connect()}).catch(()=>{})}catch(e){}
 try{if('serviceWorker' in navigator&&(location.protocol==='https:'||location.hostname==='localhost'))navigator.serviceWorker.register('sw.js').catch(()=>{})}catch(e){}

@@ -3,11 +3,14 @@
 It follows the byte layouts in docs/ko2-format.md and contains no real user
 data: one project with a 2-bar pattern (on-grid, off-grid, pitched and a fader
 automation record), a pattern with notes past its end, named pads, scenes in
-slots 1 and 3, a song list and a tempo.
+slots 1 and 3, a song list and a tempo. Its sounds are generated tones and noise:
+001 is 16-bit with an extra chunk, 002 is 24-bit, 003 is a large unused sample
+(it must never be read), 004 is an empty file, and slot 5 is used by a pad but
+missing from sounds/.
 
     python3 tests/make_fixture.py            # writes tests/fixture.pak
 """
-import io, json, struct, sys, zipfile
+import io, json, math, random, struct, sys, zipfile
 from pathlib import Path
 
 
@@ -33,6 +36,23 @@ def pattern(bars, records):
     return bytes([0, bars, len(records) & 255, len(records) >> 8]) + b"".join(records)
 
 
+def wav(bits=16, rate=46875, secs=0.05, extra=False, noise=False):
+    """mono PCM WAV: a 440 Hz tone, or seeded noise; extra=True adds an unknown chunk before the data"""
+    rnd = random.Random(7)
+    n = int(rate * secs)
+    vals = [(rnd.uniform(-1, 1) if noise else math.sin(2 * math.pi * 440 * i / rate)) * 0.5 for i in range(n)]
+    if bits == 16:
+        data = b"".join(struct.pack("<h", int(v * 32767)) for v in vals)
+    else:
+        data = b"".join(struct.pack("<i", int(v * 8388607))[:3] for v in vals)
+    fmt = struct.pack("<HHIIHH", 1, 1, rate, rate * bits // 8, bits // 8, bits)
+    body = b"WAVE" + b"fmt " + struct.pack("<I", 16) + fmt
+    if extra:
+        body += b"LIST" + struct.pack("<I", 5) + b"ringx" + b"\0"   # odd size, padded
+    body += b"data" + struct.pack("<I", len(data)) + data
+    return b"RIFF" + struct.pack("<I", len(body)) + body
+
+
 def build():
     members = []
     # group A pattern 1: 2 bars
@@ -46,10 +66,11 @@ def build():
     members.append(tar_member("patterns/a01", pattern(2, a01)))
     # group B pattern 2: 1 bar, but holds a note at bar 3 (shortened pattern)
     members.append(tar_member("patterns/b02", pattern(1, [event(0, 8), event(800, 8)])))
-    # pad names: group A p10 ('.') = slot 1, p07 (pad 1) = slot 2
+    # pad records: bytes 1-2 = sound slot. Group A p10 ('.') = slot 1, p07 (pad 1) = slot 2, p01 (pad 7, pitched note) = slot 2,
+    # p08 (pad 8) = slot 4 (empty file), p12 (ent) = slot 5 (no file); group B p07 (pad 1) = slot 2
     pad = lambda slot: bytes([0]) + struct.pack("<H", slot) + bytes(23)
-    members.append(tar_member("pads/a/p10", pad(1)))
-    members.append(tar_member("pads/a/p07", pad(2)))
+    for name, slot in (("a/p10", 1), ("a/p07", 2), ("a/p01", 2), ("a/p08", 4), ("a/p12", 5), ("b/p07", 2)):
+        members.append(tar_member("pads/" + name, pad(slot)))
     # scenes: 7-byte header, 99 x 6-byte chunks, 111-byte trailer
     sc = bytearray([0, 0, 0, 0, 0, 4, 4])
     for k in range(99):
@@ -70,9 +91,13 @@ def build():
         z.writestr("/meta.json", json.dumps({"device_name": "EP-133", "device_version": "2.0.5", "generated_at": "2026-01-02T00:00:00Z"}))
         z.writestr("/projects/P01.tar", tar)
         z.writestr("/projects/P02.tar", b"\0" * 1024)   # empty project
-        z.writestr("/sounds/001 test kick.wav", b"")
-        z.writestr("/sounds/002 test snare.wav", b"")
+        for name, data in SOUNDS.items():
+            z.writestr("/sounds/" + name, data)
     return buf.getvalue()
+
+
+SOUNDS = {"001 test kick.wav": wav(16, extra=True), "002 test snare.wav": wav(24),
+          "003 big unused.wav": wav(16, secs=2.0, noise=True), "004 empty.wav": b""}
 
 
 if __name__ == "__main__":

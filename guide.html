@@ -36,7 +36,7 @@ html{scroll-behavior:smooth;scroll-padding-top:64px}
   <p>Ringside is a sequencer for the teenage engineering EP-133 K.O. II, organised the same way as the device. It plays the K.O. II over a USB cable, records what you play on it, keeps both in sync, and opens K.O. II backup files.</p>
 </div></header>
 <nav class="toc" aria-label="Sections">
-  <a href="#start">Get started</a><a href="#screen">The screen</a><a href="#beats">Making beats</a><a href="#rec">Recording</a><a href="#sync">Sync</a><a href="#songs">Projects and scenes</a><a href="#song">Song</a><a href="#import">Open K.O. II backups</a><a href="#backup">Backup</a><a href="#trouble">Troubleshooting</a><a href="#limits">Limits</a>
+  <a href="#start">Get started</a><a href="#screen">The screen</a><a href="#beats">Making beats</a><a href="#rec">Recording</a><a href="#sync">Sync</a><a href="#songs">Projects and scenes</a><a href="#song">Song</a><a href="#import">Open K.O. II backups</a><a href="#samples">Your own samples</a><a href="#backup">Backup</a><a href="#trouble">Troubleshooting</a><a href="#limits">Limits</a>
 </nav>
 
 <style>
@@ -234,6 +234,37 @@ th{font-size:13px;color:var(--mu)}
 </ol>
 <p>Ringside only reads the file. Nothing is sent to the K.O. II, and the backup file isn't changed. Tested with backups from firmware 2.0.5.</p>
 <div class="note">When you play an imported project from Ringside, use Sync <b>This app only</b>. In <b>App leads</b> mode the K.O. II also starts its own sequencer, so if the same project is loaded on the device, every note plays twice.</div>
+</section>
+
+<section id="samples">
+<h2>Hear your own samples</h2>
+<p>Without the K.O. II, Ringside plays simple built-in sounds on your phone. It can play your own K.O. II samples instead, so you can work on a beat anywhere and hear what it really sounds like.</p>
+<h3>Load them with a backup</h3>
+<ol class="steps">
+  <li>Make a fresh backup with the Sample Tool and get the .pak or .ppak onto your phone.</li>
+  <li>Open it as in <a href="#import">Open K.O. II backups</a>. Leave <b>Also load these projects' sounds</b> ticked.</li>
+  <li>Tap <span class="b">Add selected projects</span>. Ringside says how many sounds it loaded.</li>
+</ol>
+<p>For a project you already have, open it, then Setup → <span class="b">Load sounds…</span> → <span class="b">From backup file</span> or <span class="b">From folder</span>.</p>
+<h3>From a folder</h3>
+<p>If you unzipped a backup, pick the folder that holds its <b>sounds</b> folder, or the sounds folder itself. Files must keep their K.O. II names, such as <b>001 kick.wav</b>.</p>
+<div class="note">On Android, Chrome can't pick the Download folder itself. Put the files in a folder inside it, for example <b>Download/KO2</b>, and pick that.</div>
+<h3>How it plays</h3>
+<ul>
+  <li>Turn on <b>Preview sounds on this phone</b> in Setup. Pads with a sample have a small dot, in the grid and on the pads.</li>
+  <li>Each hit plays the whole sample. A new hit on the same pad cuts the one before, like on a drum machine.</li>
+  <li>Pitched notes play the sample higher or lower.</li>
+  <li>Pads without a sample keep the built-in sound.</li>
+  <li>The pad settings from the K.O. II (pitch, trim, envelope, volume) aren't used yet. You hear the raw sample.</li>
+</ul>
+<h3>Where the sounds are kept</h3>
+<ul>
+  <li>Ringside reads only the samples the project's pads use, and keeps a copy on this phone, so they work offline after a restart.</li>
+  <li>Setup shows how many pads have their sound and how much space they take. <span class="b">Forget</span> deletes this project's sounds (unless another project uses them). You can load them again any time.</li>
+  <li>Samples never leave your phone. They aren't in JSON backups, so load them again on another device.</li>
+  <li>Projects you imported before this feature find their sounds by pad name, when exactly one sample has that name. To be sure every pad gets the right sound, import the project again.</li>
+</ul>
+<div class="note">With the K.O. II connected, turn off <b>Preview sounds on this phone</b> so you don't hear everything twice.</div>
 </section>
 
 <section id="backup">
