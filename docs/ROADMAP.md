@@ -12,7 +12,7 @@ rules in `CLAUDE.md`, confirm it with the owner before starting.
 | v1.2 | User guide, README; optional clock while stopped (App leads) |
 | v2 | K.O. II layout (projects › groups › patterns 1–99 of 1–99 bars › scenes › song), 96 PPQN timing, per-pad piano roll and channels, sample names, opens `.pak`/`.ppak` backups (read-only), multiple projects, v1 migration |
 | v2.1 | Handout (`CLAUDE.md`, this roadmap, format notes) and repeatable test suite |
-| v2.3 | Phone preview with your own samples (phase 3 item), branch `feature/sample-preview` |
+| v2.3 | Phone preview with your own samples, played with the pad settings from the backup (phase 3 item), branch `feature/sample-preview` |
 | v2.2 | Arrangement view (phase 1): song grid of positions × groups, copy-on-write scenes, play from a position, cued jumps. Waiting for the owner's K.O. II check (see below) |
 
 Backups of earlier builds: branches `backup-v1`, `backup-v2.1`, `backup-v2.2`.
@@ -54,11 +54,11 @@ Backups of earlier builds: branches `backup-v1`, `backup-v2.1`, `backup-v2.2`.
   MIDI file export, wider desktop layout, syncing saves between devices, a
   sample browser from backup names, an undo history list.
 - **Built:** phone preview with real samples (from the backup file or a folder,
-  only the samples the pads use, cached in IndexedDB, one-shot with same-pad cut).
-- **Next for samples:** play the pad settings from the backup (pitch, trim,
-  envelope, play mode, volume, pan). The raw pad records are already kept in
-  `group.padRaw`, so this needs no re-import; their byte layout must be worked out
-  first. Plan: chat · Opus 5.5 · high
+  only the samples the pads use, cached in IndexedDB). Pads play with their
+  K.O. II root note, trim, volume, pitch and play mode (one-shot, key, legato),
+  read from the saved pad records (`group.padRaw`, layout in `docs/ko2-format.md`).
+- **Next for samples:** attack/release, pan, sample loops and time-stretch.
+  Plan: chat · Opus 5.5 · high
 
 ### 4. Live read over USB (read-only)
 - **Build:** Claude Code · Opus 5.5 · xhigh (or Fable 5.2)

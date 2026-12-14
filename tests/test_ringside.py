@@ -10,7 +10,7 @@ Run (from the repo root):
     python3 tests/test_ringside.py            # all tests
     python3 tests/test_ringside.py timing     # tests whose name contains "timing"
 """
-import asyncio, json, os, socket, subprocess, sys, time, traceback
+import base64, asyncio, json, os, socket, subprocess, sys, time, traceback
 from pathlib import Path
 from playwright.async_api import async_playwright
 
@@ -135,7 +135,7 @@ async def test_import_backup(b, url):
         A = P["groups"][0]
         assert P["bpm"] == 140
         assert A["pats"]["1"]["bars"] == 2
-        assert sorted(A["pats"]["1"]["ev"]) == sorted([[0, 0, 60, 100, 24], [30, 3, 60, 100, 24], [384, 1, 60, 127, 24], [96, 9, 67, 100, 48]]), "pad numbering p10/p07/p11/p01 -> lanes 0/3/1/9"
+        assert sorted(A["pats"]["1"]["ev"]) == sorted([[0, 0, 60, 100, 24], [30, 3, 36, 100, 24], [384, 1, 60, 127, 24], [96, 9, 67, 100, 48]]), "pad numbering p10/p07/p11/p01 -> lanes 0/3/1/9"
         assert len(A["pats"]["1"]["auto"]) == 1, "fader automation is kept"
         assert A["names"][0] == "test kick" and A["names"][3] == "test snare"
         assert [s["p"] for s in P["scenes"]] == [[1, 0, 0, 0], [0, 0, 0, 0], [1, 2, 0, 0]], "scene slots keep K.O. II numbering; byte 3 is not a count"
@@ -517,7 +517,8 @@ async def test_arrange_touch(b, url):
 SAMPLE_SPY = """
 window.__smp=[];window.__cut=[];
 const _st=AudioBufferSourceNode.prototype.start,_sp=AudioBufferSourceNode.prototype.stop;
-AudioBufferSourceNode.prototype.start=function(w,...r){if(this.ringPad!=null)__smp.push({pad:this.ringPad,when:w,rate:this.playbackRate.value,len:this.buffer.length});return _st.call(this,w,...r)};
+AudioBufferSourceNode.prototype.start=function(w,...r){if(this.ringPad!=null)__smp.push({pad:this.ringPad,when:w,rate:this.playbackRate.value,len:this.buffer.length,off:r[0],dur:r[1],gain:this.__gn&&this.__gn.gain.value});return _st.call(this,w,...r)};
+const _cn=AudioBufferSourceNode.prototype.connect;AudioBufferSourceNode.prototype.connect=function(d,...r){this.__gn=d;return _cn.call(this,d,...r)};
 AudioBufferSourceNode.prototype.stop=function(w){if(this.ringPad!=null)__cut.push({pad:this.ringPad,when:w});return _sp.call(this,w)};
 """
 STORED = """new Promise(r=>{const q=indexedDB.open('ringside.sounds',1);q.onupgradeneeded=()=>q.result.createObjectStore('wav');
@@ -577,6 +578,7 @@ async def test_sounds_playback(b, url):
         for x in smp:
             assert abs((x["when"] - w0) * 1000 - t_midi[x["pad"]]) < 1, f"sample in time with MIDI: {x} {t_midi}"
         assert abs(smp[2]["rate"] - 2 ** (7 / 12)) < 1e-4 and smp[0]["rate"] == 1, "pitched note (+7) plays the sample faster"
+        assert smp[1]["rate"] == 1, "a pad with root note 36 plays its recorded note 36 at the sample's own pitch"
         assert any(n == 37 for _, n, _ in on), "pads without samples still play (built-in sound)"
 
 
@@ -601,11 +603,63 @@ async def test_sounds_retrigger_and_voice_cap(b, url):
         await a.pg.click("#play"); await a.pg.wait_for_timeout(300); await a.pg.click("#play")
         smp, cut = await a.pg.evaluate("__smp"), await a.pg.evaluate("__cut")
         first = [x for x in smp if abs(x["when"] - smp[0]["when"]) < 1e-6]
-        assert len(first) == 48
+        assert len(first) == 48, sorted(set(round(x["when"],6) for x in smp))
         stolen = sorted(x["pad"] for x in cut if abs(x["when"] - (smp[0]["when"] + .006)) < 1e-6)
         assert stolen == list(range(24)), f"48 hits at once: the 24 oldest voices are stolen: {stolen}"
         re = [x for x in smp if x["pad"] == 47]
         assert len(re) == 2 and any(c["pad"] == 47 and abs(c["when"] - (re[1]["when"] + .006)) < 1e-6 for c in cut), "a new hit cuts the same pad's last voice"
+
+
+async def test_sounds_pad_settings(b, url):
+    """the pad record's root note, trim, volume, pitch and play mode shape phone playback and the editor"""
+    sys.path.insert(0, str(ROOT / "tests")); import make_fixture
+    rec = lambda **k: base64.b64encode(make_fixture.pad_record(1, **k)).decode()
+    raw = [rec(root=36), rec(start=4688, end=9375, vol=50), rec(mode=1), rec(mode=2), rec(tune=-2)] + [""] * 7
+    A = {"pats": {"1": {"bars": 1, "ev": []}}, "ch": [0] * 12, "names": [""] * 12,
+         "slots": [1] * 5 + [0] * 7, "snd": [""] * 12, "padRaw": raw}
+    proj = {"name": "Pads", "bpm": 120, "swing": 0, "groups": [A, {}, {}, {}], "scenes": [{"p": [1, 0, 0, 0], "ts": [4, 4]}], "sc": 0, "song": [], "songOn": False}
+    tmp = Path(subprocess.run(["mktemp", "-d"], capture_output=True, text=True).stdout.strip())
+    (tmp / "001 test kick.wav").write_bytes(make_fixture.wav(16, secs=0.5))
+    async with App(b, url, seeded(proj) + SAMPLE_SPY) as a:
+        await a.pg.click("#gear"); await a.pg.click("#sndLoad"); await a.pg.set_input_files("#sndDir", str(tmp)); await a.pg.wait_for_timeout(800)
+        assert "5 of 5 pads loaded" in await a.pg.text_content("#sndInfo")
+        await a.pg.click("#shx"); await a.connect()
+        await a.pg.click("#play"); await a.pg.click("#play")            # starts the phone's audio
+        await a.pg.evaluate("""__smp.length=0;__cut.length=0;const t=performance.now()+150;
+            padNote(0,0,36,100,t,100);padNote(0,0,48,100,t+10,100);padNote(0,1,60,100,t,100);
+            padNote(0,2,60,100,t,200);padNote(0,2,64,100,t,200);padNote(0,2,60,100,t+50,200);
+            padNote(0,3,60,100,t,300);padNote(0,3,62,100,t+20,300);padNote(0,4,60,100,t,100)""")
+        smp, cut = await a.pg.evaluate("__smp"), await a.pg.evaluate("__cut")
+        by = lambda p: [x for x in smp if x["pad"] == p]
+        cuts = lambda p: [c["when"] for c in cut if c["pad"] == p]
+        assert [x["rate"] for x in by(0)] == [1, 2], "root 36: note 36 is the sample's own pitch, 48 is an octave up"
+        t1 = by(1)[0]
+        assert abs(t1["off"] - 0.1) < 1e-4 and abs(t1["dur"] - 0.1) < 1e-4, f"trim start/end (frames of the 46875 Hz file): {t1}"
+        assert abs(t1["gain"] - .8 * 100 / 127 * .5) < 1e-6, "pad volume 50 halves the level"
+        assert by(0)[0]["dur"] > 0.49 and not cuts(1), "whole sample when untrimmed; one-shot is not stopped by its note length"
+        k = by(2); T = k[0]["when"]
+        assert len(k) == 3 and k[0]["when"] == k[1]["when"], "key mode: a chord sounds"
+        assert any(abs(c - (k[2]["when"] + .006)) < 1e-6 for c in cuts(2)), "key mode: the same note again cuts the first one"
+        assert any(abs(c - (T + .2 + .041)) < 1e-6 for c in cuts(2)), f"key mode: the other note stops at its length with a short fade: {cuts(2)} {T}"
+        l = by(3)
+        assert any(abs(c - (l[1]["when"] + .006)) < 1e-6 for c in cuts(3)), "legato: one voice per pad, a new note cuts the last"
+        assert abs(by(4)[0]["rate"] - 2 ** (-2 / 12)) < 1e-6, "pad pitch -2 lowers the sample"
+        # editor: new steps and incoming pad hits use the root; root notes aren't marked as pitched
+        await a.pg.click('.ed .c[data-l="0"][data-s="5"]')
+        ev = (await a.saved())["p"]["groups"][0]["pats"]["1"]["ev"]
+        assert [e[2] for e in ev if e[1] == 0] == [36], f"a new step on a root-36 pad stores note 36: {ev}"
+        assert " pt" not in await a.pg.get_attribute('.ed .c[data-l="0"][data-s="5"]', "class"), "a root note isn't shown as pitched"
+        assert await a.pg.evaluate("route(1,36)") == {"g": 0, "lane": 0, "n": 36}, "a hit from the K.O. II records the pad's root"
+        await a.pg.click("#mode"); await a.pg.select_option("#padSel", "0")
+        assert await a.pg.evaluate("document.querySelector('.ed .lb.rt').dataset.p") == "36", "the piano roll marks the pad's root"
+        await a.pg.click("#mode")
+        # pads view: a key-mode pad stops when the finger lifts
+        await a.pg.click("#view"); await a.pg.evaluate("__cut.length=0")
+        btn = a.pg.locator('#pads .pad[data-l="2"]')
+        await btn.dispatch_event("pointerdown", {"pointerId": 7, "bubbles": True}); await a.pg.wait_for_timeout(300)
+        assert await a.pg.evaluate("__smp.filter(x=>x.pad===2).length") == 4 and not await a.pg.evaluate("__cut.filter(c=>c.pad===2).length"), "held: keeps sounding"
+        await btn.dispatch_event("pointerup", {"pointerId": 7, "bubbles": True}); await a.pg.wait_for_timeout(50)
+        assert await a.pg.evaluate("__cut.filter(c=>c.pad===2).length") == 1, "released: it fades out"
 
 
 async def test_sounds_persist_and_forget(b, url):

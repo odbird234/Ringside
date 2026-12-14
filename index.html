@@ -294,7 +294,7 @@ const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'
 const msg=t=>{$('#msg').textContent=t};
 
 /* ---------- data model: project > groups A–D > patterns 1–99 > events; scenes; song ----------
-   event = [tick (96 PPQN, from pattern start), lane 0–11, pitch (60 = pad's own pitch), velocity, length in ticks] */
+   event = [tick (96 PPQN, from pattern start), lane 0–11, pitch (the note number; the pad's root note, 60 when unknown, is its own pitch), velocity, length in ticks] */
 const KEY='ringside.v2',OLD='ringside.v1',pkey=id=>KEY+'.p.'+id;
 const uid=()=>'p'+Date.now().toString(36)+Math.random().toString(36).slice(2,6);
 /* slots = K.O. II sound slot per lane (0 = none); snd = key of that pad's sample in the phone's sound store ('' = none);
@@ -378,10 +378,13 @@ let ac=null,nb=null;
 function actx(){if(!ac){try{ac=new (window.AudioContext||window.webkitAudioContext)();const n=ac.sampleRate*.5|0;nb=ac.createBuffer(1,n,ac.sampleRate);const d=nb.getChannelData(0);for(let i=0;i<n;i++)d[i]=Math.random()*2-1}catch(e){ac=null}}return ac}
 function audio(){const a=actx();if(a&&a.state==='suspended')a.resume().catch(()=>{})}
 /* audio-clock time at which something scheduled for performance.now() time t is heard. getOutputTimestamp pairs the two clocks
-   steadily (currentTime moves in ~10 ms jumps), so phone sounds line up with the MIDI timestamps. Never in the past. */
-function atT(t){const a=ac;let T=a.currentTime+(t-performance.now())/1000;
-  try{const o=a.getOutputTimestamp&&a.getOutputTimestamp();if(o&&o.performanceTime>0&&o.contextTime>0)T=o.contextTime+(t-o.performanceTime)/1000}catch(e){}
-  return Math.max(a.currentTime,T)}
+   steadily (currentTime moves in ~10 ms jumps), so phone sounds line up with the MIDI timestamps. The pairing jitters a little from call
+   to call, so it is only updated when it moves by more than 1.5 ms: notes at the same time then start at exactly the same time. Never in the past. */
+let atOff=null;
+function atT(t){const a=ac,now=performance.now();let o2=a.currentTime-now/1000;
+  try{const o=a.getOutputTimestamp&&a.getOutputTimestamp();if(o&&o.performanceTime>0&&o.contextTime>0)o2=o.contextTime-o.performanceTime/1000}catch(e){}
+  if(atOff==null||Math.abs(o2-atOff)>.0015)atOff=o2;
+  return Math.max(a.currentTime,t/1000+atOff)}
 const env=(g,a,T,d)=>{g.gain.setValueAtTime(a,T);g.gain.exponentialRampToValueAtTime(.001,T+d)};
 function prev(drumLane,n,v,t,dur){const a=ac;if(!a||a.state!=='running')return;const T=atT(t),g=a.createGain(),amp=.45*v/127;g.connect(a.destination);
   if(drumLane!=null){const k=KIND[drumLane];
@@ -393,28 +396,50 @@ function prev(drumLane,n,v,t,dur){const a=ac;if(!a||a.state!=='running')return;c
 function click(t,acc){const a=ac;if(!a||a.state!=='running')return;const T=atT(t),o=a.createOscillator(),g=a.createGain();
   o.type='square';o.frequency.value=acc?1760:1180;g.gain.setValueAtTime(acc?.22:.13,T);g.gain.exponentialRampToValueAtTime(.001,T+.045);o.connect(g);g.connect(a.destination);o.start(T);o.stop(T+.05)}
 
-/* real samples: one-shot, a new hit on the same pad cuts its previous voice (5 ms fade), at most 24 voices (the oldest is stolen) */
-const bufs=new Map(),voices=[];
+/* pad settings from the K.O. II pad record (padRaw). Bytes: 4–7 and 8–11 trim start and end in sample frames (FFFFFFFF = whole sample),
+   16 volume (100 = as recorded), 17 pitch in semitones (signed), 23 play mode (0 one-shot, 1 key, 2 legato), 24 root note.
+   The root is the pad's own pitch: a normal hit on the device records it. Pads without a record: root 60, one-shot, whole sample. */
+const PADDEF={root:60,mode:0,vol:100,tune:0,st:0,en:-1},cfgCache=new Map();
+function padCfg(g,l){const raw=P.groups[g].padRaw[l];if(!raw)return PADDEF;let c=cfgCache.get(raw);
+  if(!c){c=PADDEF;try{const s=atob(raw),b=i=>s.charCodeAt(i),u32=i=>(b(i)|b(i+1)<<8|b(i+2)<<16|b(i+3)<<24)>>>0;
+    if(s.length>=27){const st=u32(4),en=u32(8);c={root:b(24)<128?b(24):60,mode:b(23)<3?b(23):0,vol:b(16),tune:b(17)<128?b(17):b(17)-256,st:st===0xFFFFFFFF?0:st,en:en===0xFFFFFFFF?-1:en}}}catch(e){}
+    cfgCache.set(raw,c)}
+  return c}
+const rootOf=(g,l)=>padCfg(g,l).root;
+
+/* real samples, played like the pad's play mode: one-shot plays to the end (or trim end) and a new hit on the same pad cuts it;
+   key stops at the note's end with a short fade, several notes can sound, the same note cuts itself; legato is key with one voice per pad.
+   Cuts use a 5 ms fade. At most 24 voices (the oldest is stolen). */
+const bufs=new Map(),voices=[],REL=.04;
 const hasSmp=(g,l)=>bufs.has(P.groups[g].snd[l]);
-function cutVoice(vo,T){try{const t0=Math.max(T,vo.T),gg=vo.gn.gain;gg.setValueAtTime(gg.value,t0);gg.linearRampToValueAtTime(0,t0+.005);vo.src.stop(t0+.006)}catch(e){}}
-function playSample(g,lane,buf,n,v,t){const a=ac,T=atT(t),k=g*12+lane,src=a.createBufferSource(),gn=a.createGain();
-  src.buffer=buf;src.playbackRate.value=Math.max(1/16,Math.min(16,2**((n-60)/12)));gn.gain.value=.8*v/127;src.connect(gn);gn.connect(a.destination);src.ringPad=k;
-  for(let i=voices.length-1;i>=0;i--)if(voices[i].k===k)cutVoice(voices.splice(i,1)[0],T);
+/* fade a voice out from time T (it's at full level until then); a voice already fading by T is left to finish */
+function fadeVoice(vo,T,d){const t0=Math.max(T,vo.T);if(vo.end!=null&&t0>=vo.end)return;vo.end=t0;
+  try{const gg=vo.gn.gain;gg.cancelScheduledValues(t0);gg.setValueAtTime(vo.gv,t0);gg.linearRampToValueAtTime(0,t0+d);vo.src.stop(t0+d+.001)}catch(e){}}
+const cutVoice=(vo,T)=>fadeVoice(vo,T,.005);
+function relVoice(vo){if(vo&&vo.gate&&ac&&voices.includes(vo))fadeVoice(vo,ac.currentTime,REL)}
+function playSample(g,lane,buf,n,v,t,dur){const a=ac,T=atT(t),k=g*12+lane,c=padCfg(g,lane),r=buf.srcRate||buf.sampleRate;
+  const st=Math.min(c.st/r,buf.duration),en=c.en>=0?Math.min(c.en/r,buf.duration):buf.duration;if(en<=st)return null;
+  const src=a.createBufferSource(),gn=a.createGain(),gv=.8*v/127*c.vol/100;
+  src.buffer=buf;src.playbackRate.value=Math.max(1/16,Math.min(16,2**((n-c.root+c.tune)/12)));gn.gain.value=gv;src.connect(gn);gn.connect(a.destination);src.ringPad=k;
+  for(let i=voices.length-1;i>=0;i--){const o=voices[i];if(o.k===k&&(c.mode!==1||o.n===n))cutVoice(voices.splice(i,1)[0],T)}
   while(voices.length>=24)cutVoice(voices.shift(),T);
-  const vo={k,src,gn,T};voices.push(vo);src.onended=()=>{const i=voices.indexOf(vo);if(i>=0)voices.splice(i,1)};src.start(T)}
+  const vo={k,n,src,gn,gv,T,gate:c.mode>0};voices.push(vo);src.onended=()=>{const i=voices.indexOf(vo);if(i>=0)voices.splice(i,1)};src.start(T,st,en-st);
+  if(vo.gate&&dur!=null)fadeVoice(vo,T+Math.max(10,dur)/1000,REL);
+  return vo}
 function stopVoices(){if(ac)for(const vo of voices.splice(0))cutVoice(vo,ac.currentTime)}
-/* phone preview of one pad hit: its own sample when loaded, otherwise the built-in sound (synthLane picks a drum sound, null = tone) */
-function preview(g,lane,n,v,t,dur,synthLane){if(!S.sound)return;const b=bufs.get(P.groups[g].snd[lane]);
-  if(b&&ac&&ac.state==='running')playSample(g,lane,b,n,v,t);else prev(synthLane,n,v,t,dur)}
+/* phone preview of one pad hit: its own sample when loaded, otherwise the built-in sound (synthLane picks a drum sound, null = tone).
+   dur null = held until relVoice (pads view). */
+function preview(g,lane,n,v,t,dur,synthLane){if(!S.sound)return null;const b=bufs.get(P.groups[g].snd[lane]);
+  if(b&&ac&&ac.state==='running')return playSample(g,lane,b,n,v,t,dur);prev(synthLane,n,v,t,dur!=null?dur:synthLane==null?600:300);return null}
 
 /* midi */
 let acc=null,out=null,inp=null;
 const send=(d,t)=>{if(out)try{t?out.send(d,t):out.send(d)}catch(e){}};
 /* one pad note: a pitched note goes out on the pad's own channel if it has one; otherwise the pad's group note on the pads channel */
 function padNote(g,lane,n,v,t,dur){const ch=P.groups[g].ch[lane];
-  if(ch){send([0x90|(ch-1),n,v],t);send([0x80|(ch-1),n,0],t+dur);preview(g,lane,n,v,t,dur,n===60&&g===0?lane:null)}
-  else{const m=36+g*12+lane;send([0x90|(S.drumCh-1),m,v],t);send([0x80|(S.drumCh-1),m,0],t+dur);preview(g,lane,n,v,t,dur,g===0||n===60?lane:null)}}
-function audition(g,lane,n=60,steps=1){audio();if(!playing)padNote(g,lane,n,S.vel,performance.now(),steps*sd())}
+  if(ch){send([0x90|(ch-1),n,v],t);send([0x80|(ch-1),n,0],t+dur);preview(g,lane,n,v,t,dur,n===rootOf(g,lane)&&g===0?lane:null)}
+  else{const m=36+g*12+lane;send([0x90|(S.drumCh-1),m,v],t);send([0x80|(S.drumCh-1),m,0],t+dur);preview(g,lane,n,v,t,dur,g===0||n===rootOf(g,lane)?lane:null)}}
+function audition(g,lane,n,steps=1){if(n==null)n=rootOf(g,lane);audio();if(!playing)padNote(g,lane,n,S.vel,performance.now(),steps*sd())}
 async function connect(){
   if(!navigator.requestMIDIAccess){msg('This browser has no Web MIDI. Open the page in Chrome on Android or a computer.');return}
   try{acc=await navigator.requestMIDIAccess({sysex:false});acc.onstatechange=ports;ports()}
@@ -513,7 +538,7 @@ function onMsg(e){const d=e.data,st=d[0];
 /* Piano roll open: the K.O. II's own notes become pitched notes on the chosen pad. Grid: pad notes go to their group. Pad channels: that pad. */
 function route(ch,n){
   if(roll()&&ch===S.drumCh)return{g:S.tr,lane:curPad(),n};
-  if(ch===S.drumCh&&n>=36&&n<84)return{g:(n-36)/12|0,lane:(n-36)%12,n:60};
+  if(ch===S.drumCh&&n>=36&&n<84){const g=(n-36)/12|0,lane=(n-36)%12;return{g,lane,n:rootOf(g,lane)}}
   for(const g of [S.tr,0,1,2,3]){const l=P.groups[g].ch.indexOf(ch);if(l>=0)return{g,lane:l,n}}
   return null}
 const qAbs=()=>{if(!playing||curAbs<0)return null;return performance.now()-curT>sd()/2?(curAbs+1)%sceneLen(scene()):curAbs};
@@ -539,7 +564,7 @@ const ed=$('#ed'),edw=$('#edw');let colEls=[],edSc=-1,phShown=-1;
 const zoomNow=()=>Math.min(S.zoom,viewLen(S.tr));
 const cellCls=(o,s)=>'c'+(Math.floor(s/4)%2?' alt':'')+(o?(o.v>=120?' on ac':o.v<80?' on lo':' on')+(o.og?' og':'')+(o.pt?' pt':''):'');
 function stepIndex(p,s0,z,lane){const idx=new Map();if(p)for(const e of p.ev){if(lane!=null&&e[1]!==lane)continue;const s=Math.floor(e[0]/TPS);if(s<s0||s>=s0+z)continue;
-  const k=lane!=null?e[2]*1000+s:e[1]*1000+s,o=idx.get(k)||{v:0,og:0,pt:0};o.v=Math.max(o.v,e[3]);if(e[0]%TPS)o.og=1;if(e[2]!==60)o.pt=1;idx.set(k,o)}return idx}
+  const k=lane!=null?e[2]*1000+s:e[1]*1000+s,o=idx.get(k)||{v:0,og:0,pt:0};o.v=Math.max(o.v,e[3]);if(e[0]%TPS)o.og=1;if(e[2]!==rootOf(S.tr,e[1]))o.pt=1;idx.set(k,o)}return idx}
 function renderEditor(){
   edSc=P.sc;const g=S.tr,p=getPat(g),L=viewLen(g),z=zoomNow(),pages=Math.ceil(L/z);S.page=Math.max(0,Math.min(S.page,pages-1));const s0=S.page*z;let h='';
   const names=P.groups[g].names,named=names.some(Boolean);
@@ -547,15 +572,15 @@ function renderEditor(){
   if(!roll()){const idx=stepIndex(p,s0,z);
     for(const l of PHYS){h+=`<div class="lb${hasSmp(g,l)?' smp':''}" data-l="${l}"><span>${LN[l]}</span>${names[l]?`<i>${esc(names[l])}</i>`:''}</div>`;
       for(let i=0;i<z;i++){const s=s0+i;h+=s<L?`<div class="${cellCls(idx.get(l*1000+s),s)}" data-l="${l}" data-s="${s}"></div>`:'<div class="c x"></div>'}}}
-  else{const lane=curPad(),cov=new Map();
+  else{const lane=curPad(),rt=rootOf(g,lane),cov=new Map();
     if(p)for(const e of p.ev){if(e[1]!==lane)continue;const a=Math.floor(e[0]/TPS),b=Math.floor((e[0]+Math.max(1,e[4])-1)/TPS);for(let s=Math.max(a,s0);s<=Math.min(b,s0+z-1,L-1);s++)cov.set(e[2]*1000+s,s===a?2:1)}
-    for(let pn=96;pn>=24;pn--){const bk=isBlack(pn);h+=`<div class="lb${bk?' bk':''}${pn%12===0?' oc':''}${pn===60?' rt':''}" data-p="${pn}">${nname(pn)}</div>`;
+    for(let pn=96;pn>=24;pn--){const bk=isBlack(pn);h+=`<div class="lb${bk?' bk':''}${pn%12===0?' oc':''}${pn===rt?' rt':''}" data-p="${pn}">${nname(pn)}</div>`;
       for(let i=0;i<z;i++){const s=s0+i;if(s>=L){h+='<div class="c x"></div>';continue}const c=cov.get(pn*1000+s);h+=`<div class="c${Math.floor(s/4)%2?' alt':''}${bk?' kb':''}${c===2?' on hd':c?' on':''}" data-p="${pn}" data-s="${s}"></div>`}}}
   ed.innerHTML=h;colEls=[];for(const c of ed.querySelectorAll('.c[data-s]'))(colEls[c.dataset.s]??=[]).push(c);phShown=-1;showPH(curStepFor(g));
-  if(roll()){const k=g+':'+curPad();edw.scrollTop=S.rollScroll[k]!=null?S.rollScroll[k]:(96-60)*23-edw.clientHeight/2+11}
+  if(roll()){const k=g+':'+curPad();edw.scrollTop=S.rollScroll[k]!=null?S.rollScroll[k]:(96-rootOf(g,curPad()))*23-edw.clientHeight/2+11}
   renderPatBar();renderPages();
   const hidden=p?p.ev.filter(e=>e[0]>=L*TPS).length:0,ch=P.groups[g].ch[curPad()];
-  $('#hint').textContent=(roll()?(ch?`Pad ${LN[curPad()]} plays melodies on channel ${ch}. Tap to add a note, tap a note to remove it. C4 (marked) is the pad's own pitch.`:`Give pad ${LN[curPad()]} a MIDI channel (menu above) so its notes play pitched on the K.O. II. Without one, every note plays at the pad's own pitch.`)
+  $('#hint').textContent=(roll()?(ch?`Pad ${LN[curPad()]} plays melodies on channel ${ch}. Tap to add a note, tap a note to remove it. ${nname(rootOf(g,curPad()))} (marked) is the pad's own pitch.`:`Give pad ${LN[curPad()]} a MIDI channel (menu above) so its notes play pitched on the K.O. II. Without one, every note plays at the pad's own pitch.`)
     :`Group ${G[g]} sends notes ${36+g*12}–${47+g*12} on channel ${S.drumCh}. Tap a pad name to hear it.`)+(hidden?` ${hidden} ${hidden>1?'notes sit':'note sits'} past the end of this pattern. ${hidden>1?"They're":"It's"} kept, like on the K.O. II, and ${hidden>1?'come':'comes'} back if you lengthen it.`:'');
 }
 function curStepFor(g){if(curAbs<0||edSc!==P.sc)return -1;const L=viewLen(g);return curAbs%L}
@@ -563,7 +588,7 @@ function updCell(l,s){const c=ed.querySelector(`.c[data-l="${l}"][data-s="${s}"]
 function setStep(l,s,v){const p=v?ensurePat(S.tr):getPat(S.tr);if(!p){if(v)msg('This group already has 99 patterns.');return}
   const has=p.ev.some(e=>e[1]===l&&inStep(e,s));
   if(!v)p.ev=p.ev.filter(e=>!(e[1]===l&&inStep(e,s)));
-  else if(!has)p.ev.push([s*TPS,l,60,v,TPS]);
+  else if(!has)p.ev.push([s*TPS,l,rootOf(S.tr,l),v,TPS]);
   else for(const e of p.ev)if(e[1]===l&&inStep(e,s))e[3]=v;
   updCell(l,s)}
 const stepVel=(l,s)=>{const p=getPat(S.tr);let v=0;if(p)for(const e of p.ev)if(e[1]===l&&inStep(e,s))v=Math.max(v,e[3]);return v};
@@ -600,13 +625,13 @@ function renderPads(){padsEl.hidden=S.view!=='pads';if(padsEl.hidden)return;let 
     for(let i=0;i<24;i++){const n=b+i;h+=`<button class="pad${isBlack(n)?' bk':''}" data-n="${n}">${nname(n)}</button>`}}
   padsEl.innerHTML=h}
 padsEl.addEventListener('pointerdown',e=>{const b=e.target.closest('.pad');if(!b)return;e.preventDefault();audio();
-  const g=S.tr,lane=b.dataset.l!=null?+b.dataset.l:curPad(),n=b.dataset.n!=null?+b.dataset.n:60,ch=P.groups[g].ch[lane],t=performance.now();
+  const g=S.tr,lane=b.dataset.l!=null?+b.dataset.l:curPad(),n=b.dataset.n!=null?+b.dataset.n:rootOf(g,lane),ch=P.groups[g].ch[lane],t=performance.now();
   const mch=ch||S.drumCh,mn=ch?n:36+g*12+lane;
   if(roll()&&!ch&&!warned){warned=true;msg('Pad '+LN[lane]+' has no MIDI channel yet, so it plays at its own pitch. Set one in the menu above the grid.')}
-  send([0x90|(mch-1),mn,S.vel]);preview(g,lane,n,S.vel,t,roll()?600:300,roll()?null:lane);held.set(e.pointerId,{mch,mn,b,key:'pad'+e.pointerId});b.classList.add('hit');
+  send([0x90|(mch-1),mn,S.vel]);const vo=preview(g,lane,n,S.vel,t,null,roll()?null:lane);held.set(e.pointerId,{mch,mn,b,vo,key:'pad'+e.pointerId});b.classList.add('hit');
   handleIn({g,lane,n},S.vel,'pad'+e.pointerId);
   try{b.setPointerCapture(e.pointerId)}catch(_){}});
-const padUp=e=>{const h=held.get(e.pointerId);if(!h)return;held.delete(e.pointerId);send([0x80|(h.mch-1),h.mn,0]);h.b.classList.remove('hit');noteOff(h.key)};
+const padUp=e=>{const h=held.get(e.pointerId);if(!h)return;held.delete(e.pointerId);send([0x80|(h.mch-1),h.mn,0]);relVoice(h.vo);h.b.classList.remove('hit');noteOff(h.key)};
 padsEl.addEventListener('pointerup',padUp);padsEl.addEventListener('pointercancel',padUp);
 padsEl.addEventListener('contextmenu',e=>e.preventDefault());
 padsEl.addEventListener('click',e=>{if(e.target.id==='om'&&S.kOct>0){S.kOct--;renderPads();save()}if(e.target.id==='op'&&S.kOct<7){S.kOct++;renderPads();save()}});
@@ -901,7 +926,11 @@ async function soundKeys(){let ks=[];if(!memOnly)try{ks=await idb('readonly',st=
 async function soundDel(k){mem.delete(k);if(!memOnly)try{await idb('readwrite',st=>st.delete(k))}catch(e){}}
 /* decode a sample; if the browser's decoder refuses it, try our own WAV reader (PCM 8/16/24/32-bit, float 32, any channels, skips unknown chunks) */
 async function decode(ab){if(!ab||!ab.byteLength)return null;const a=actx();if(!a)return null;
-  try{return await a.decodeAudioData(ab.slice(0))}catch(e){}try{return parseWav(ab)}catch(e){return null}}
+  let b=null;try{b=await a.decodeAudioData(ab.slice(0))}catch(e){}if(!b)try{b=parseWav(ab)}catch(e){}
+  if(b)b.srcRate=wavRate(ab)||b.sampleRate;return b}
+/* the file's own sample rate: pad trim points count its frames, while the browser may resample */
+function wavRate(ab){try{const dv=new DataView(ab),n=ab.byteLength;if(n<12||dv.getUint32(0)!==0x52494646)return 0;
+  for(let o=12;o+8<=n;){const id=dv.getUint32(o),sz=dv.getUint32(o+4,true);if(id===0x666d7420&&o+16<=n)return dv.getUint32(o+12,true);o+=8+sz+(sz&1)}}catch(e){}return 0}
 function parseWav(ab){const dv=new DataView(ab),n=ab.byteLength;if(n<12||dv.getUint32(0)!==0x52494646||dv.getUint32(8)!==0x57415645)return null;
   let o=12,f=null,data=null;
   while(o+8<=n){const id=dv.getUint32(o),sz=dv.getUint32(o+4,true),b=o+8;

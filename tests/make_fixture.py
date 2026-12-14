@@ -53,12 +53,24 @@ def wav(bits=16, rate=46875, secs=0.05, extra=False, noise=False):
     return b"RIFF" + struct.pack("<I", len(body)) + body
 
 
+def pad_record(slot, root=60, mode=0, vol=100, tune=0, start=0xFFFFFFFF, end=0xFFFFFFFF):
+    """a 27-byte pad record: 1-2 sound slot, 4-7/8-11 trim start/end in sample frames (FFFFFFFF = whole sample),
+    12-15 tempo (float), 16 volume (100 = as recorded), 17 pitch in semitones (signed), 20 release,
+    23 play mode (0 one-shot, 1 key, 2 legato), 24 root note"""
+    r = bytearray(27)
+    r[1:3] = struct.pack("<H", slot)
+    r[4:12] = struct.pack("<II", start, end)
+    r[12:16] = struct.pack("<f", 120.0)
+    r[16], r[17], r[20], r[23], r[24] = vol, tune & 255, 255, mode, root
+    return bytes(r)
+
+
 def build():
     members = []
     # group A pattern 1: 2 bars
     a01 = [
         event(0, 10),                 # pad "."   -> lane 0, step 0
-        event(30, 7),                 # pad 1     -> lane 3, off-grid (step 1 + 6 ticks)
+        event(30, 7, note=36),        # pad 1     -> lane 3, off-grid (step 1 + 6 ticks); a normal hit records the pad's root (36)
         event(384, 11, vel=127),      # pad 0     -> lane 1, bar 2, accent
         event(96, 1, note=67, dur=48),  # pad 7   -> lane 9, pitched +7 semitones
         struct.pack("<HBBBHB", 0, 1, 5, 0, 16384, 0),  # fader automation record (type 1, param 5)
@@ -67,10 +79,9 @@ def build():
     # group B pattern 2: 1 bar, but holds a note at bar 3 (shortened pattern)
     members.append(tar_member("patterns/b02", pattern(1, [event(0, 8), event(800, 8)])))
     # pad records: bytes 1-2 = sound slot. Group A p10 ('.') = slot 1, p07 (pad 1) = slot 2, p01 (pad 7, pitched note) = slot 2,
-    # p08 (pad 8) = slot 4 (empty file), p12 (ent) = slot 5 (no file); group B p07 (pad 1) = slot 2
-    pad = lambda slot: bytes([0]) + struct.pack("<H", slot) + bytes(23)
+    # p08 (pad 8) = slot 4 (empty file), p12 (ent) = slot 5 (no file); group B p07 (pad 1) = slot 2. Group A p07 has root note 36.
     for name, slot in (("a/p10", 1), ("a/p07", 2), ("a/p01", 2), ("a/p08", 4), ("a/p12", 5), ("b/p07", 2)):
-        members.append(tar_member("pads/" + name, pad(slot)))
+        members.append(tar_member("pads/" + name, pad_record(slot, root=36 if name == "a/p07" else 60)))
     # scenes: 7-byte header, 99 x 6-byte chunks, 111-byte trailer
     sc = bytearray([0, 0, 0, 0, 0, 4, 4])
     for k in range(99):
