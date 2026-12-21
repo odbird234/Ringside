@@ -878,9 +878,12 @@ function parseProject(u8,num,sounds){const m=tarMembers(u8),q=newProject('K.O. I
   const st=m.settings;if(st&&st.length>=8){const b=new DataView(st.buffer,st.byteOffset,st.length).getFloat32(4,true);if(b>=30&&b<=400)q.bpm=Math.round(b*100)/100}
   for(const k of Object.keys(m)){const v=m[k];let r=/^patterns\/([abcd])(\d{2})$/.exec(k);
     if(r){if(v.length<4)continue;const g='abcd'.indexOf(r[1]),n=+r[2];if(n<1||n>99)continue;const dv=new DataView(v.buffer,v.byteOffset,v.length),ev=[],auto=[];
-      for(let o=4;o+8<=v.length;o+=8){const pb=v[o+2];
-        if(pb%8===0&&pb/8<12)ev.push([dv.getUint16(o,true),A2L[pb/8],v[o+3]&127,v[o+4]>=128||!v[o+4]?1:v[o+4],Math.max(1,dv.getUint16(o+5,true))]);
-        else auto.push(Array.from(v.subarray(o,o+8)))}
+      /* byte 0 = format. 0 (firmware 2.0.5 and patterns it wrote): 8-byte records. 1 (2.6.1): 7-byte notes (no flag byte) and
+         6-byte fader records (tick, type 1–7, param, value), walked by the record count. A device keeps old patterns in the old form. */
+      const note=(o,pb)=>ev.push([dv.getUint16(o,true),A2L[pb/8],v[o+3]&127,v[o+4]>=128||!v[o+4]?1:v[o+4],Math.max(1,dv.getUint16(o+5,true))]);
+      if(v[0]===0)for(let o=4;o+8<=v.length;o+=8){const pb=v[o+2];if(pb%8===0&&pb/8<12)note(o,pb);else auto.push(Array.from(v.subarray(o,o+8)))}
+      else{const cnt=v[2]|v[3]<<8;for(let o=4,i=0;i<cnt;i++){const pb=v[o+2],w=pb&7?6:7;if(o+w>v.length)break;
+        if(w===7&&pb/8<12)note(o,pb);else if(w===6)auto.push(Array.from(v.subarray(o,o+6)));o+=w}}
       q.groups[g].pats[n]={bars:Math.max(1,Math.min(99,v[1]||1)),ev,auto};pc++;ec+=ev.length;continue}
     r=/^pads\/([abcd])\/p(\d{2})$/.exec(k);
     if(r&&v.length>=3){const g='abcd'.indexOf(r[1]),a=+r[2]-1;if(a<0||a>11)continue;const slot=v[1]|(v[2]<<8),l=A2L[a],gr=q.groups[g];

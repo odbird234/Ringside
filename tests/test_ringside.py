@@ -137,6 +137,9 @@ async def test_import_backup(b, url):
         assert A["pats"]["1"]["bars"] == 2
         assert sorted(A["pats"]["1"]["ev"]) == sorted([[0, 0, 60, 100, 24], [30, 3, 36, 100, 24], [384, 1, 60, 127, 24], [96, 9, 67, 100, 48]]), "pad numbering p10/p07/p11/p01 -> lanes 0/3/1/9"
         assert len(A["pats"]["1"]["auto"]) == 1, "fader automation is kept"
+        B2 = P["groups"][1]["pats"]["2"]
+        assert B2["bars"] == 1 and B2["ev"] == [[0, 4, 60, 100, 24], [96, 5, 62, 90, 12], [800, 4, 60, 100, 24]], f"firmware 2.6.1 pattern: 7-byte notes around a 6-byte fader record: {B2}"
+        assert B2["auto"] == [[48, 0, 1, 2, 225, 111]], "2.6.1 fader record kept as it was in the file"
         assert A["names"][0] == "test kick" and A["names"][3] == "test snare"
         assert [s["p"] for s in P["scenes"]] == [[1, 0, 0, 0], [0, 0, 0, 0], [1, 2, 0, 0]], "scene slots keep K.O. II numbering; byte 3 is not a count"
         assert P["scenes"][2]["ts"] == [6, 4] and P["song"] == [0, 2, 0]

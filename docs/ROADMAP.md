@@ -67,7 +67,8 @@ Backups of earlier builds: branches `backup-v1`, `backup-v2.1`, `backup-v2.2`.
   file traffic, warn that the Sample Tool must be closed, and handle debug
   frames. See `docs/ko2-format.md`.
 - Ask the owner first whether to update the K.O. II firmware (the docs were
-  verified on 2.5.1; the owner runs 2.0.5).
+  verified on 2.5.1; the owner now runs 2.6.1, whose pattern format differs:
+  see `docs/ko2-format.md`).
 
 ### 5. Send to the K.O. II (write)
 - **Build:** Claude Code · Fable 5.2 · xhigh, plus a separate review pass before merging

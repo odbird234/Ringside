@@ -35,10 +35,10 @@ always present.
 ### Pattern
 
 ```text
-byte 0   must be 0
+byte 0   format: 0 = 8-byte records (2.0.5), 1 = 7- and 6-byte records (2.6.1)
 byte 1   bars (1–99)
 byte 2,3 record count (low, high)
-then 8-byte records:
+then, for format 0, 8-byte records:
   0–1  tick, u16 LE, 96 PPQN (a 16th step = 24 ticks); off-grid timing is just the tick
   2    pad byte = (pNN − 1) × 8 for notes; values 1–7 = fader automation record
   3    pitch, 60 = the pad's own pitch
@@ -46,6 +46,21 @@ then 8-byte records:
   5–6  length in ticks, u16 LE
   7    flag (editor metadata, ignore)
 ```
+
+**Firmware 2.6.1** writes patterns it saves with byte 0 = 1. Patterns it hasn't
+rewritten stay in format 0, so one backup can hold both. In format 1 the
+records have two sizes, so walk them by the record count:
+
+```text
+note (7 bytes):   the 8-byte note record without byte 7 (the flag)
+  0–1 tick · 2 pad byte (multiple of 8) · 3 pitch · 4 velocity · 5–6 length
+fader (6 bytes):  pad byte values 1–7 mark it
+  0–1 tick · 2 type (1) · 3 parameter · 4–5 value, u16 LE (0–32767)
+```
+
+Reading format 1 as 8-byte records misaligns everything after the first note:
+wrong pads, wrong pitches and ticks far past the end. All 127 format-1 patterns
+in a real 2.6.1 backup decode to exactly their byte length this way.
 
 Patterns can hold notes **past their length** (left over after shortening).
 The device keeps them silent, and so does Ringside.
@@ -111,7 +126,7 @@ From the protocol docs. Treat these as hard rules:
   with the official Sample Tool, or the device can freeze until power-cycled.
 - Read exactly the size the device reports, and never read past the end.
 - A reply whose byte 5 is `0x33` is a **debug frame**: stop all file traffic.
-- Writes can corrupt projects. Never write pattern byte 0 ≠ 0, never invent a
+- Writes can corrupt projects. Never write a pattern whose byte 0 and record sizes disagree (see Pattern), never invent a
   `settings` member, never reference missing patterns from `scenes`, and keep
   automation values within 0–32767.
 - Byte layouts were verified on 2.5.1. The owner's device runs 2.0.5, so

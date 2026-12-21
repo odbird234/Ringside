@@ -2,7 +2,7 @@
 
 It follows the byte layouts in docs/ko2-format.md and contains no real user
 data: one project with a 2-bar pattern (on-grid, off-grid, pitched and a fader
-automation record), a pattern with notes past its end, named pads, scenes in
+automation record), a pattern in the firmware 2.6.1 form with notes past its end, named pads, scenes in
 slots 1 and 3, a song list and a tempo. Its sounds are generated tones and noise:
 001 is 16-bit with an extra chunk, 002 is 24-bit, 003 is a large unused sample
 (it must never be read), 004 is an empty file, and slot 5 is used by a pad but
@@ -32,8 +32,19 @@ def event(tick, archive_pad, note=60, vel=100, dur=24, flag=0):
     return struct.pack("<HBBBHB", tick, (archive_pad - 1) * 8, note, vel, dur, flag)
 
 
-def pattern(bars, records):
-    return bytes([0, bars, len(records) & 255, len(records) >> 8]) + b"".join(records)
+def pattern(bars, records, fmt=0):
+    """fmt 0: firmware 2.0.5 form (8-byte records); fmt 1: 2.6.1 form (7-byte notes, 6-byte fader records)"""
+    return bytes([fmt, bars, len(records) & 255, len(records) >> 8]) + b"".join(records)
+
+
+def event7(tick, archive_pad, note=60, vel=100, dur=24):
+    # firmware 2.6.1 note record: the 8-byte form without its last (flag) byte
+    return struct.pack("<HBBBH", tick, (archive_pad - 1) * 8, note, vel, dur)
+
+
+def fader6(tick, param, value):
+    # firmware 2.6.1 fader automation record: tick, type 1, param, value (u16)
+    return struct.pack("<HBBH", tick, 1, param, value)
 
 
 def wav(bits=16, rate=46875, secs=0.05, extra=False, noise=False):
@@ -76,8 +87,9 @@ def build():
         struct.pack("<HBBBHB", 0, 1, 5, 0, 16384, 0),  # fader automation record (type 1, param 5)
     ]
     members.append(tar_member("patterns/a01", pattern(2, a01)))
-    # group B pattern 2: 1 bar, but holds a note at bar 3 (shortened pattern)
-    members.append(tar_member("patterns/b02", pattern(1, [event(0, 8), event(800, 8)])))
+    # group B pattern 2, in the firmware 2.6.1 form: 1 bar, but holds a note at bar 3 (shortened pattern), and a fader record
+    # between the notes (6 bytes, so the notes after it only line up if it's read at its real size)
+    members.append(tar_member("patterns/b02", pattern(1, [event7(0, 8), fader6(48, 2, 28641), event7(96, 9, note=62, vel=90, dur=12), event7(800, 8)], fmt=1)))
     # pad records: bytes 1-2 = sound slot. Group A p10 ('.') = slot 1, p07 (pad 1) = slot 2, p01 (pad 7, pitched note) = slot 2,
     # p08 (pad 8) = slot 4 (empty file), p12 (ent) = slot 5 (no file); group B p07 (pad 1) = slot 2. Group A p07 has root note 36.
     for name, slot in (("a/p10", 1), ("a/p07", 2), ("a/p01", 2), ("a/p08", 4), ("a/p12", 5), ("b/p07", 2)):
