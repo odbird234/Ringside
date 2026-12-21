@@ -95,7 +95,7 @@ On 2.0.5 the fields below matched it on all 165 pads that had a sample; on
 16       volume (100 = as recorded; seen 72–200)            = sound.amplitude
 17       pitch in semitones, signed (FE = -2)
 20       release (FF on drums)                              = envelope.release
-22       1 on some hi-hats (probably a choke group)
+22       1 on some hi-hats (probably the mute group; not used yet)
 23       play mode: 0 one-shot, 1 key, 2 legato              = sound.playmode
 24       root note (60 = C4)                                = sound.rootnote
 ```
