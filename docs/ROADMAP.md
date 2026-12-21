@@ -59,6 +59,11 @@ Backups of earlier builds: branches `backup-v1`, `backup-v2.1`, `backup-v2.2`.
   read from the saved pad records (`group.padRaw`, layout in `docs/ko2-format.md`).
 - **Next for samples:** attack/release, pan, sample loops and time-stretch.
   Plan: chat · Opus 5.5 · high
+- **Mute groups:** on the K.O. II, pads in a mute group cut each other off (a
+  closed hi-hat stops an open one). Ringside lets them ring, so hats sound busier
+  than on the device. Pad record byte 22 is 1 on some hi-hats and is probably
+  the mute group; work out its values from a backup with groups set on purpose
+  first. Plan: chat · Opus 5.5 · medium, then Claude Code · Opus 5.5 · high
 
 ### 4. Live read over USB (read-only)
 - **Build:** Claude Code · Opus 5.5 · xhigh (or Fable 5.2)
